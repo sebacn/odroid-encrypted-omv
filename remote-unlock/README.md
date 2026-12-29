@@ -109,6 +109,35 @@ With this option on, the HC4 also powers off when nobody answers within 10 minut
 
 The time starts when the message has been sent, so a failed internet connection or server alone does not power it off. SSH unlock must also be finished within this time. **After a power cut the HC4 starts, asks, and stays off if you miss the message.**
 
+## Cloudflare Access (optional)
+
+Access stops strangers at Cloudflare, before they reach the server. Set it up only when phone approval already works. It does not help if the HC4 or its SD card is stolen, because the Access token is on the same unencrypted `/boot`.
+
+First make sure that nobody can go around Cloudflare to your server's own address: use Cloudflare Tunnel, Authenticated Origin Pulls, or a firewall that allows only Cloudflare.
+
+Keep this order, so the HC4 is never locked out:
+
+1. In Cloudflare: **Zero Trust > Access controls > Service credentials > Service Tokens**, create a token. Copy the Client ID and the Client Secret. The secret is shown only once.
+2. On the HC4, as root, enter both values:
+
+       curl -fsSL https://raw.githubusercontent.com/sebacn/odroid-hc4-encrypted-omv/main/remote-unlock/hc4/install.sh | bash -s -- access
+
+3. In Cloudflare, create a self-hosted Access application with exactly these two paths and a policy with the action **Service Auth** that includes your token:
+
+   - `your.domain/hc4-unlock/request`
+   - `your.domain/hc4-unlock/event`
+
+   Leave out `/hc4-unlock/viber`, because Viber cannot send the token and its messages are checked by signature. Leave out `/hc4-unlock/time` too: the HC4 needs it to set its clock, before it can log in safely.
+4. On the HC4, check that the login still works. This sends no message:
+
+       curl -fsSL https://raw.githubusercontent.com/sebacn/odroid-hc4-encrypted-omv/main/remote-unlock/hc4/install.sh | bash -s -- check
+
+5. On any other computer, check that strangers are blocked. This must print the Cloudflare page or an error from Cloudflare, not an empty answer:
+
+       curl -i -X POST https://your.domain/hc4-unlock/request
+
+**The token expires**, after one year by default. Then phone approval stops and only SSH or the console works. Refresh the token in Cloudflare before that: it keeps the same values, so the HC4 needs no change. For a new secret, run `access` again. To stop using Access, first delete the application in Cloudflare, then run `access off`.
+
 ## Updates
 
 Package and kernel updates on the HC4 rebuild the initramfs, and the unlock client is added again automatically. The LUKS keys do not change.

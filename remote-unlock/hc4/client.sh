@@ -15,13 +15,20 @@ umask 077
 
 log() { echo "hc4-unlock: $*" > "$KMSG"; }
 
+CF_ID='' CF_SECRET=''
 # shellcheck source=/dev/null
-. "$CONF/config" || exit 1   # URL TOKEN KEY_PART
+. "$CONF/config" || exit 1   # URL TOKEN KEY_PART, optional: CF_ID CF_SECRET
 out="$RUN/hc4-unlock.out"
 
-# HTTP status in $code. The token goes in on stdin, so ps does not show it.
+# Logins for the server and, if used, for Cloudflare Access
+headers() {
+  printf 'header = "Authorization: Bearer %s"\n' "$TOKEN"
+  [ -z "$CF_ID" ] || printf 'header = "CF-Access-Client-%s: %s"\n' Id "$CF_ID" Secret "$CF_SECRET"
+}
+
+# HTTP status in $code. The logins go in on stdin, so ps does not show them.
 api() {
-  code=$(printf 'header = "Authorization: Bearer %s"\n' "$TOKEN" |
+  code=$(headers |
     curl -sS -K - --proto =https --cacert "$CA" --connect-timeout 15 --max-time 45 \
       -o "$out" -w '%{http_code}' "$@" 2>/dev/null)
   err=$?
@@ -67,6 +74,16 @@ power_off() {
   sleep 5
   echo o > "$SYSRQ"          # if poweroff did not work
 }
+
+if [ "$1" = check ]; then
+  # Ask for a request that cannot exist. The server answers 'gone' only to a known HC4.
+  api --max-time 20 "$URL/request/0000000000000000"
+  answer=$(head -c 20 "$out" 2>/dev/null)
+  rm -f "$out"
+  [ "$code $answer" != "404 gone" ] || exit 0
+  echo "HTTP $code, curl $err" >&2
+  exit 1
+fi
 
 if [ "$1" = event ]; then
   # Without a network there is nobody to tell, so do not delay the boot
