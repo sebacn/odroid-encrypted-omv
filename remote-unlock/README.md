@@ -49,6 +49,29 @@ It asks for your disk passphrase and prints one secret line. On the server run t
 
 Reboot the HC4 and approve the message.
 
+## Updates
+
+Package and kernel updates on the HC4 rebuild the initramfs, and the unlock client is added again automatically. The LUKS keys do not change.
+
+These need action:
+
+- **New image on the SD card:** run `install.sh` again.
+- **New server address:** run `./install.sh remove`, then install with the new address.
+- **Do not remove** `curl`, `dropbear-initramfs` or `cryptsetup-initramfs`.
+
+After a kernel or Debian version update, check before you reboot (as root):
+
+    for f in /boot/initrd.img-*; do echo "$f"; lsinitramfs "$f" | grep -E 'bin/(curl|hc4-unlock|dropbear|cryptroot-unlock)$|etc/hc4-unlock/config$'; done
+    ls -l /boot/uInitrd
+
+The newest kernel must list all five files, and `uInitrd` must point to the same version. If not, run `update-initramfs -u -k all` and check again.
+
+SSH unlock uses the same initramfs. Before a Debian version upgrade, make a backup and have a serial or HDMI console ready.
+
+To update the server, run this in the `server` folder. The settings in `data` are kept:
+
+    docker compose build --pull && docker compose up -d
+
 ## Remove or revoke
 
 - HC4: `./install.sh remove`
