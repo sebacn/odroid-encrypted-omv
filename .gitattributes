@@ -1,0 +1,2 @@
+# Windows Git must not turn scripts into CRLF files
+* text=auto eol=lf

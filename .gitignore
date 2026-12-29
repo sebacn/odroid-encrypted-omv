@@ -1,0 +1,7 @@
+# Images hold the disk's encryption key. Never commit them, keys or logs.
+*.img
+*.img.*
+*.key
+id_*
+*.log
+*.pub
