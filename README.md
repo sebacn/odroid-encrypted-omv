@@ -2,7 +2,7 @@
 
 Builds a Debian 13 image for the Odroid HC4 with an encrypted Btrfs root (LUKS2) that you unlock over SSH at boot. OpenMediaVault 8 is installed on top. It uses Armbian's official build system.
 
-**Status:** not yet built or booted from start to finish.
+**Status:** built on WSL2, booted and unlocked over SSH on a real HC4. OpenMediaVault is not tested yet.
 
 **Never commit an image, a private key or a passphrase.** An image contains the disk's encryption key.
 
@@ -32,6 +32,10 @@ The image ends up in `/opt/armbian-build/output/images`. Settings you can change
 6. If `df -h /` still shows a small root: `btrfs filesystem resize max /`
 7. Install OpenMediaVault: `armbian-config --cmd OMV001`
 8. Once it works, delete every copy of the image.
+
+To approve the unlock from your phone with Telegram or Viber, see [remote-unlock](remote-unlock/README.md).
+
+**Nothing on the serial console after `Starting kernel ...`?** That is normal: kernel messages are off and the passphrase prompt goes to HDMI. Try SSH first. To see everything on serial, set `verbosity=7` in `/boot/armbianEnv.txt` and add `extraargs=ignore_loglevel earlycon console=ttyAML0,115200`.
 
 `/boot` is not encrypted, because the board has to start from it.
 

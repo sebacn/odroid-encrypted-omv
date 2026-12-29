@@ -5,6 +5,7 @@ Builds an Armbian (Debian 13) image for the Odroid HC4 with a LUKS2-encrypted Bt
 ## Files
 
 - `build-hc4-image.sh`: checks the host, then runs Armbian's `compile.sh`. The Armbian checkout is in `/opt/armbian-build`.
+- `remote-unlock/`: unlock approval by Telegram or Viber. `server/` runs in Docker, `hc4/` on the board. Run its tests after changes.
 
 ## Building
 
@@ -15,7 +16,7 @@ Builds an Armbian (Debian 13) image for the Odroid HC4 with a LUKS2-encrypted Bt
 
 ## Known so far
 
-- Checked without a finished build: the settings are accepted, the bootloader downloads, the kernel starts compiling.
+- The image builds in WSL2 (about 35 minutes with 24 cores), boots on a real HC4 and unlocks over SSH.
 - `ERROR: Failed to update binfmts` for other architectures is harmless if `arch-test arm64` says `ok`.
 - Armbian writes the passphrase to its log, so the script uses a temporary one that is changed on the board.
 

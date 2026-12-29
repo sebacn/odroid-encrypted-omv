@@ -1,0 +1,17 @@
+services:
+  hc4-unlock:
+    build: .
+    init: true
+    restart: unless-stopped
+    volumes:
+      - ./data:/data
+    networks: [proxy]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # No ports: only nginx, on the same Docker network, can reach it
+
+networks:
+  proxy:
+    external: true
+    name: ${PROXY_NETWORK:?Put PROXY_NETWORK=<network of your nginx container> in .env}

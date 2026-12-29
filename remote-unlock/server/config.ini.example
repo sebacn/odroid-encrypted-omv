@@ -1,0 +1,11 @@
+[server]
+# telegram, viber, or both: telegram, viber
+notify = telegram
+
+# From @BotFather. Send /id to the bot to get your user id.
+telegram_token =
+telegram_user =
+
+# From the Viber admin panel. Send "id" to the bot to get your user id.
+viber_token =
+viber_user =

@@ -1,0 +1,250 @@
+"""End-to-end tests: real server and real client.sh, fake Telegram, Viber and cryptroot-unlock."""
+import hashlib
+import hmac
+import json
+import os
+import ssl
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "server"))
+sys.dont_write_bytecode = True
+import hc4_unlock_server as srv  # noqa: E402
+
+TOKEN, HERE, THERE = "a" * 64, "b" * 64, "c" * 64
+DEVICES = {"hc4": {"token_sha256": hashlib.sha256(TOKEN.encode()).hexdigest(), "key_part": THERE}}
+SHELL = os.environ.get("CLIENT_SHELL", "sh").split()
+
+
+class FakeApi(BaseHTTPRequestHandler):
+    """Records what Telegram and Viber would receive."""
+    calls = None
+
+    def log_message(self, *args):
+        pass
+
+    def do_POST(self):
+        data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.calls.append((self.path.rsplit("/", 1)[1], data))
+        body = json.dumps({"ok": True, "result": {}, "status": self.server.viber_status}).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def start(server):
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+class Base(unittest.TestCase):
+    notify = "telegram, viber"
+    limits = {"min_interval": 0}
+
+    def setUp(self):
+        self.calls = []
+        self.fake = start(ThreadingHTTPServer(
+            ("127.0.0.1", 0), type("Api", (FakeApi,), {"calls": self.calls})))
+        self.fake.viber_status = 0
+        api = f"http://127.0.0.1:{self.fake.server_port}"
+        self.app = srv.App({"notify": self.notify, "telegram_token": "T", "telegram_user": "42",
+                            "viber_token": "V", "viber_user": "me=", "telegram_api": api,
+                            "viber_api": api}, DEVICES, **self.limits)
+        self.server = start(srv.make_server(("127.0.0.1", 0), self.app))
+        self.url = f"http://127.0.0.1:{self.server.server_port}/hc4-unlock"
+        for server in (self.fake, self.server):
+            self.addCleanup(server.server_close)
+            self.addCleanup(server.shutdown)
+
+    def http(self, path, method="GET", token=TOKEN, body=None, headers=None):
+        req = urllib.request.Request(self.url + path, body, {
+            "Authorization": f"Bearer {token}", **(headers or {})}, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                return resp.status, resp.read().decode()
+        except urllib.error.HTTPError as err:
+            with err:
+                return err.code, err.read().decode()
+
+    def press_telegram(self, data, user=42):
+        self.app.notifiers["telegram"].handle({"callback_query": {
+            "id": "1", "from": {"id": user}, "data": data}})
+
+    def press_viber(self, text, user="me=", key=b"V"):
+        body = json.dumps({"event": "message", "sender": {"id": user},
+                           "message": {"type": "text", "text": text}}).encode()
+        sig = hmac.new(key, body, hashlib.sha256).hexdigest()
+        return self.http("/viber", "POST", body=body,
+                         headers={"X-Viber-Content-Signature": sig})[0]
+
+
+class ServerTest(Base):
+    def test_both_apps_get_buttons(self):
+        code, rid = self.http("/request", "POST", headers={"X-Real-IP": "192.0.2.1"})
+        self.assertEqual(code, 200)
+        (_, telegram), (_, viber) = self.calls
+        self.assertEqual(telegram["reply_markup"]["inline_keyboard"][0][0]["callback_data"],
+                         f"approve:{rid}")
+        self.assertEqual(viber["keyboard"]["Buttons"][1]["ActionBody"], f"deny:{rid}")
+        self.assertIn("192.0.2.1", telegram["text"])
+        self.assertNotIn(THERE, json.dumps(self.calls))
+
+    def test_key_is_released_once_and_only_after_approval(self):
+        rid = self.http("/request", "POST")[1]
+        self.assertEqual(self.http(f"/request/{rid}"), (202, "pending"))
+        self.press_telegram(f"approve:{rid}")
+        self.assertEqual(self.http(f"/request/{rid}"), (200, THERE))
+        self.assertEqual(self.http(f"/request/{rid}")[0], 404)
+
+    def test_viber_approves(self):
+        rid = self.http("/request", "POST")[1]
+        self.assertEqual(self.press_viber(f"approve:{rid}"), 200)
+        self.wait_state(rid, 200)
+
+    def wait_state(self, rid, want):
+        for _ in range(50):
+            code = self.http(f"/request/{rid}")[0]
+            if code == want:
+                return
+            time.sleep(0.02)
+        self.fail(f"still {code}")
+
+    def test_strangers_and_forged_presses_are_ignored(self):
+        rid = self.http("/request", "POST")[1]
+        self.press_telegram(f"approve:{rid}", user=43)
+        self.assertEqual(self.press_viber(f"approve:{rid}", user="other="), 200)
+        self.assertEqual(self.press_viber(f"approve:{rid}", key=b"wrong"), 401)
+        time.sleep(0.2)
+        self.assertEqual(self.http(f"/request/{rid}")[0], 202)
+
+    def test_first_answer_counts(self):
+        rid = self.http("/request", "POST")[1]
+        self.press_telegram(f"deny:{rid}")
+        self.press_telegram(f"approve:{rid}")
+        self.assertEqual(self.http(f"/request/{rid}"), (403, "denied"))
+
+    def test_wrong_token(self):
+        rid = self.http("/request", "POST")[1]
+        self.press_telegram(f"approve:{rid}")
+        self.assertEqual(self.http(f"/request/{rid}", token="x")[0], 401)
+        self.assertEqual(self.http("/request", "POST", token="x")[0], 401)
+
+    def test_new_request_replaces_old_one(self):
+        old = self.http("/request", "POST")[1]
+        self.http("/request", "POST")
+        self.press_telegram(f"approve:{old}")
+        self.assertEqual(self.http(f"/request/{old}")[0], 404)
+
+    def test_undelivered_message_is_an_error(self):
+        self.app.notifiers.pop("telegram")
+        self.fake.viber_status = 5
+        self.assertEqual(self.http("/request", "POST")[0], 502)
+
+    def test_oversized_body(self):
+        self.assertEqual(self.http("/viber", "POST", body=b"x" * 70000)[0], 413)
+
+
+class LimitTest(unittest.TestCase):
+    def test_times(self):
+        now = [0]
+        reqs = srv.Requests(DEVICES, clock=lambda: now[0])
+        rid = reqs.create("hc4")
+        now[0] = 59
+        self.assertIsNone(reqs.create("hc4"))
+        now[0] = 1799
+        self.assertEqual(reqs.decide(rid, True), "hc4")
+        now[0] = 1799 + 120
+        self.assertEqual(reqs.fetch("hc4", rid), ("gone", None))
+        rid = reqs.create("hc4")
+        now[0] += 1800
+        self.assertIsNone(reqs.decide(rid, True))
+
+
+class ClientTest(Base):
+    """client.sh over real HTTPS, with cryptroot-unlock replaced by a recorder."""
+
+    def setUp(self):
+        super().setUp()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        for name in ("srv", "other"):
+            subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt",
+                            "ec_paramgen_curve:P-256", "-nodes", "-days", "2",
+                            "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost",
+                            "-keyout", self.dir / f"{name}.key", "-out", self.dir / f"{name}.crt"],
+                           check=True, capture_output=True)
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(self.dir / "srv.crt", self.dir / "srv.key")
+        self.server.socket = ctx.wrap_socket(self.server.socket, server_side=True)
+        (self.dir / "config").write_text(
+            f"URL=https://localhost:{self.server.server_port}/hc4-unlock\n"
+            f"TOKEN={TOKEN}\nKEY_PART={HERE}\n")
+        (self.dir / "built").write_text("1700000000\n")
+        (self.dir / "resolv").write_text("nameserver 127.0.0.1\n")
+        (self.dir / "bin").mkdir()
+        for name, text in (("cryptroot-unlock", f"cat > {self.dir}/key"),
+                           ("date", f"echo \"$@\" >> {self.dir}/date")):
+            (self.dir / "bin" / name).write_text(f"#!/bin/sh\n{text}\n")
+            (self.dir / "bin" / name).chmod(0o755)
+
+    def client(self, ca="srv"):
+        proc = subprocess.Popen([*SHELL, ROOT / "hc4/client.sh"], env={
+            "PATH": f"{self.dir}/bin:{os.environ['PATH']}", "CONF": str(self.dir),
+            "CA": str(self.dir / f"{ca}.crt"), "RUN": str(self.dir), "POLL": "0.1",
+            "KMSG": str(self.dir / "log"), "RETRY": "0.1", "RESOLV": str(self.dir / "resolv")})
+        self.addCleanup(proc.wait)
+        self.addCleanup(proc.kill)
+        return proc
+
+    def pending(self):
+        for _ in range(100):
+            if "hc4" in self.app.requests.active and self.calls:
+                return self.app.requests.active["hc4"]["id"]
+            time.sleep(0.05)
+        self.fail("no request arrived")
+
+    def test_approve(self):
+        proc = self.client()
+        self.press_telegram(f"approve:{self.pending()}")
+        proc.wait(10)
+        self.assertEqual((self.dir / "key").read_text(), HERE + THERE)
+
+    def test_deny(self):
+        proc = self.client()
+        self.press_telegram(f"deny:{self.pending()}")
+        proc.wait(10)
+        self.assertFalse((self.dir / "key").exists())
+
+    def test_asks_again_after_server_restart(self):
+        proc = self.client()
+        first = self.pending()
+        self.app.requests.active.clear()
+        for _ in range(100):
+            rid = self.pending()
+            if rid != first:
+                break
+            time.sleep(0.05)
+        self.press_telegram(f"approve:{rid}")
+        proc.wait(10)
+        self.assertEqual((self.dir / "key").read_text(), HERE + THERE)
+
+    def test_bad_certificate_sets_clock_but_sends_no_token(self):
+        self.client(ca="other")
+        time.sleep(1.5)
+        self.assertEqual(self.calls, [])
+        self.assertRegex((self.dir / "date").read_text(), r"^-s @\d{10}\n")
+
+
+if __name__ == "__main__":
+    unittest.main()

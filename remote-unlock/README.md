@@ -1,0 +1,67 @@
+# Unlock the HC4 from your phone
+
+When the HC4 starts, you get a Telegram or Viber message with **Approve** and **Deny**. Approve, and the disk unlocks. SSH on port 2022 and the console keep working as before.
+
+The HC4 only makes outgoing HTTPS connections, so it can stay behind NAT and a firewall.
+
+## How the key is protected
+
+- The disk gets an extra random key in its own LUKS slot (7). Your passphrase is not used or sent.
+- Half of that key is on the HC4, the other half on the server. Neither half opens the disk alone. Telegram, Viber and Cloudflare never see the HC4's half.
+- The server hands out its half once, within 2 minutes of your approval. Only the user id in the configuration can approve.
+- `/boot` is not encrypted. Someone with the SD card can send a real-looking request, so **approve only when you expect a start**. If the HC4 is stolen: deny, then revoke it on the server.
+
+## 1. Server (Ubuntu, nginx in Docker)
+
+Copy the `server` folder to the server, then in that folder:
+
+    sudo install -d -m 700 -o 10001 -g 10001 data
+    sudo install -m 600 -o 10001 -g 10001 config.ini.example data/config.ini
+    docker network ls                          # find the network of your nginx container
+    echo "PROXY_NETWORK=your_nginx_network" > .env
+    sudo nano data/config.ini                  # choose the apps, add the bot tokens
+    docker compose up -d --build
+
+Add `nginx-location.conf` to your HTTPS site and reload nginx. `https://your.domain/hc4-unlock/time` must show a number.
+
+In Cloudflare, add a rule that skips bot checks and challenges for paths starting with `/hc4-unlock/`. The HC4 and Viber cannot solve them.
+
+**Telegram:** create a bot with @BotFather. Send `/id` to it, put the number in `telegram_user`, then `docker compose restart`. Use a bot that nothing else uses.
+
+**Viber:** put the token in `config.ini` and restart, then:
+
+    docker compose run --rm hc4-unlock viber-webhook https://your.domain
+
+This **replaces the bot's current webhook**, so another program using the same bot stops getting messages. Send `id` to the bot, put the answer in `viber_user` and restart.
+
+Check: `docker compose run --rm hc4-unlock test-message`
+
+## 2. HC4
+
+First set your own disk passphrase and test it with a reboot. Then copy the `hc4` folder to the HC4 and run as root:
+
+    ./install.sh https://your.domain
+
+It asks for your disk passphrase and prints one secret line. On the server run this and paste the line:
+
+    docker compose run --rm hc4-unlock add-device
+    docker compose restart
+
+Reboot the HC4 and approve the message.
+
+## Remove or revoke
+
+- HC4: `./install.sh remove`
+- Server: `docker compose run --rm hc4-unlock remove-device hc4`, then `docker compose restart`
+
+## If no message arrives
+
+Unlock over SSH, then look at `dmesg | grep hc4-unlock` on the HC4 and `docker compose logs` on the server.
+
+## Clock
+
+The time zone you chose is on the encrypted disk and is used after unlocking. HTTPS needs only the right time, not the zone. If the board's clock is wrong before unlocking, the client takes the time from your server.
+
+## Tests
+
+    python3 remote-unlock/tests/test_remote_unlock.py

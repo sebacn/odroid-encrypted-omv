@@ -1,0 +1,18 @@
+#!/bin/sh
+# Adds the unlock client to the initramfs
+[ "$1" = prereqs ] && { echo dropbear; exit 0; }
+# shellcheck source=/dev/null
+. /usr/share/initramfs-tools/hook-functions
+[ -e /etc/hc4-unlock/config ] || exit 0
+
+copy_exec /usr/bin/curl /bin
+# glibc loads this one by name when a thread ends
+for lib in /usr/lib/*/libgcc_s.so.1; do copy_exec "$lib"; done
+
+mkdir -p "$DESTDIR/etc/hc4-unlock"
+cp /etc/hc4-unlock/config "$DESTDIR/etc/hc4-unlock/config"
+chmod 600 "$DESTDIR/etc/hc4-unlock/config"
+cp /etc/ssl/certs/ca-certificates.crt "$DESTDIR/etc/hc4-unlock/ca.crt"
+date +%s > "$DESTDIR/etc/hc4-unlock/built"
+cp /usr/local/lib/hc4-unlock/client.sh "$DESTDIR/bin/hc4-unlock"
+chmod 755 "$DESTDIR/bin/hc4-unlock"
