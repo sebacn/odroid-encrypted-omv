@@ -388,6 +388,36 @@ class ClientTest(Base):
         self.assertEqual(len(self.calls), 2)
         self.assertIn("the system is starting", self.calls[0][1]["text"])
 
+    def use_access(self, seen):
+        """Act like Cloudflare Access: record the headers and block requests without them."""
+        handler = self.server.RequestHandlerClass
+        real = handler.device
+
+        def device(request):
+            seen.append((request.headers.get("CF-Access-Client-Id"),
+                         request.headers.get("CF-Access-Client-Secret")))
+            return real(request) if seen[-1] == ("id.access", "cfast_x") else None
+        handler.device = device
+
+    def test_access_token_is_sent(self):
+        seen = []
+        self.use_access(seen)
+        with open(self.dir / "config", "a", encoding="utf-8") as config:
+            config.write("CF_ID=id.access\nCF_SECRET=cfast_x\n")
+        proc = self.client()
+        self.press_telegram(f"approve:{self.pending()}")
+        proc.wait(10)
+        self.assertEqual((self.dir / "key").read_text(), HERE + THERE)
+        self.assertEqual(set(seen), {("id.access", "cfast_x")})
+
+    def test_check(self):
+        self.assertEqual(self.client("check").wait(10), 0)
+        seen = []
+        self.use_access(seen)
+        self.assertEqual(self.client("check").wait(10), 1)
+        self.assertEqual(seen, [(None, None)])      # nothing sent when not set
+        self.assertEqual(self.calls, [])            # and no message to the phone
+
     def test_event_without_network_does_not_wait(self):
         (self.dir / "resolv").write_text("")
         self.client("event", "unlocked-other").wait(3)
