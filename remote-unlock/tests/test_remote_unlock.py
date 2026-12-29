@@ -50,6 +50,7 @@ def start(server):
 class Base(unittest.TestCase):
     notify = "telegram, viber"
     limits = {"min_interval": 0}
+    deny_poweroff = "no"
 
     def setUp(self):
         self.calls = []
@@ -59,7 +60,7 @@ class Base(unittest.TestCase):
         api = f"http://127.0.0.1:{self.fake.server_port}"
         self.app = srv.App({"notify": self.notify, "telegram_token": "T", "telegram_user": "42",
                             "viber_token": "V", "viber_user": "me=", "telegram_api": api,
-                            "viber_api": api}, DEVICES, **self.limits)
+                            "viber_api": api, "deny_poweroff": self.deny_poweroff}, DEVICES, **self.limits)
         self.server = start(srv.make_server(("127.0.0.1", 0), self.app))
         self.url = f"http://127.0.0.1:{self.server.server_port}/hc4-unlock"
         for server in (self.fake, self.server):
@@ -193,7 +194,11 @@ class ClientTest(Base):
         (self.dir / "built").write_text("1700000000\n")
         (self.dir / "resolv").write_text("nameserver 127.0.0.1\n")
         (self.dir / "bin").mkdir()
-        for name, text in (("cryptroot-unlock", f"cat > {self.dir}/key"),
+        (self.dir / "mapper").mkdir()
+        (self.dir / "crypttab").write_text("armbian-root UUID=x none luks,initramfs\n")
+        # poweroff and sysrq are fakes: the tests must never stop this computer
+        for name, text in (("poweroff", f"echo \"$@\" > {self.dir}/off"),
+                           ("cryptroot-unlock", f"cat > {self.dir}/key"),
                            ("date", f"echo \"$@\" >> {self.dir}/date")):
             (self.dir / "bin" / name).write_text(f"#!/bin/sh\n{text}\n")
             (self.dir / "bin" / name).chmod(0o755)
@@ -202,7 +207,9 @@ class ClientTest(Base):
         proc = subprocess.Popen([*SHELL, ROOT / "hc4/client.sh"], env={
             "PATH": f"{self.dir}/bin:{os.environ['PATH']}", "CONF": str(self.dir),
             "CA": str(self.dir / f"{ca}.crt"), "RUN": str(self.dir), "POLL": "0.1",
-            "KMSG": str(self.dir / "log"), "RETRY": "0.1", "RESOLV": str(self.dir / "resolv")})
+            "KMSG": str(self.dir / "log"), "RETRY": "0.1", "RESOLV": str(self.dir / "resolv"),
+            "SYSRQ": str(self.dir / "sysrq"), "MAPPER": str(self.dir / "mapper"),
+            "CRYPTTAB": str(self.dir / "crypttab")})
         self.addCleanup(proc.wait)
         self.addCleanup(proc.kill)
         return proc
@@ -225,6 +232,8 @@ class ClientTest(Base):
         self.press_telegram(f"deny:{self.pending()}")
         proc.wait(10)
         self.assertFalse((self.dir / "key").exists())
+        self.assertFalse((self.dir / "off").exists())
+        self.assertFalse((self.dir / "sysrq").exists())
 
     def test_asks_again_after_server_restart(self):
         proc = self.client()
@@ -244,6 +253,46 @@ class ClientTest(Base):
         time.sleep(1.5)
         self.assertEqual(self.calls, [])
         self.assertRegex((self.dir / "date").read_text(), r"^-s @\d{10}\n")
+
+
+class PowerOffTest(ClientTest):
+    """The same client tests with deny_poweroff = yes, where only Deny differs."""
+    deny_poweroff = "yes"
+
+    def test_deny(self):
+        proc = self.client()
+        rid = self.pending()
+        self.assertIn("power off", json.dumps(self.calls[0][1]))
+        self.press_telegram(f"deny:{rid}")
+        proc.wait(15)
+        self.assertEqual((self.dir / "off").read_text(), "-f\n")
+        self.assertEqual((self.dir / "sysrq").read_text(), "o\n")
+        self.assertFalse((self.dir / "key").exists())
+
+    def test_already_unlocked_stays_on(self):
+        (self.dir / "mapper/armbian-root").touch()
+        proc = self.client()
+        self.press_telegram(f"deny:{self.pending()}")
+        proc.wait(10)
+        self.assertFalse((self.dir / "off").exists())
+        self.assertFalse((self.dir / "sysrq").exists())
+
+    def test_viber_label(self):
+        self.client()
+        self.pending()
+        for _ in range(50):
+            if len(self.calls) > 1:
+                break
+            time.sleep(0.05)
+        self.assertIn("power off", self.calls[1][1]["keyboard"]["Buttons"][1]["Text"])
+
+
+class ConfigTest(unittest.TestCase):
+    def test_deny_poweroff_values(self):
+        self.assertFalse(srv.yes_no({}, "deny_poweroff"))
+        self.assertTrue(srv.yes_no({"deny_poweroff": "Yes"}, "deny_poweroff"))
+        with self.assertRaises(SystemExit):
+            srv.yes_no({"deny_poweroff": "maybe"}, "deny_poweroff")
 
 
 if __name__ == "__main__":

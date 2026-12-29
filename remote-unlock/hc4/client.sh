@@ -7,6 +7,9 @@ RUN="${RUN:-/run}"
 KMSG="${KMSG:-/dev/kmsg}"
 POLL="${POLL:-3}"
 RETRY="${RETRY:-20}"
+SYSRQ="${SYSRQ:-/proc/sysrq-trigger}"
+MAPPER="${MAPPER:-/dev/mapper}"
+CRYPTTAB="${CRYPTTAB:-/cryptroot/crypttab}"
 umask 077
 
 log() { echo "hc4-unlock: $*" > "$KMSG"; }
@@ -35,6 +38,21 @@ fix_clock() {
   case "$now" in ''|*[!0-9]*) return ;; esac
   [ "$now" -gt "$(cat "$CONF/built")" ] || return
   date -s "@$now" > /dev/null 2>&1 && log "clock set from the server"
+}
+
+# Nothing is mounted yet, so an immediate power-off is safe. If someone has just
+# unlocked the disk over SSH or on the console, leave the board running.
+power_off() {
+  while read -r name _; do
+    if [ -n "$name" ] && [ -e "$MAPPER/$name" ]; then
+      log "denied, but the disk is already unlocked: not powering off"
+      return
+    fi
+  done < "$CRYPTTAB"
+  log "denied, powering off"
+  poweroff -f
+  sleep 5
+  echo o > "$SYSRQ"          # if poweroff did not work
 }
 
 while ! [ -s "${RESOLV:-/etc/resolv.conf}" ]; do sleep 1; done
@@ -71,9 +89,10 @@ while :; do
         fi
         exit ;;
       403)                    # a proxy such as Cloudflare can also answer 403
-        [ "$(cat "$out")" = denied ] || continue
-        log "denied, use SSH or the console"
-        exit ;;
+        case "$(cat "$out")" in
+          denied) log "denied, use SSH or the console"; exit ;;
+          poweroff) power_off; exit ;;
+        esac ;;
       *) break ;;             # expired, or the server restarted: ask again
     esac
   done

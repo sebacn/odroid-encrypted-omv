@@ -2,6 +2,9 @@
 # telegram, viber, or both: telegram, viber
 notify = telegram
 
+# yes: Deny also powers off the HC4. no: it keeps waiting for SSH or the console.
+deny_poweroff = no
+
 # From @BotFather. Send /id to the bot to get your user id.
 telegram_token =
 telegram_user =

@@ -49,6 +49,14 @@ It asks for your disk passphrase and prints one secret line. On the server run t
 
 Reboot the HC4 and approve the message.
 
+## Power off on Deny
+
+By default, Deny only stops the request, and the HC4 keeps waiting for SSH or the console. To power it off instead, set this in `data/config.ini` on the server and run `docker compose restart`:
+
+    deny_poweroff = yes
+
+The button then says **Deny and power off**. To start the HC4 again you need physical access: press its power button or reconnect the power. If the disk was already unlocked another way, the HC4 stays on. No answer never powers it off.
+
 ## Updates
 
 Package and kernel updates on the HC4 rebuild the initramfs, and the unlock client is added again automatically. The LUKS keys do not change.

@@ -47,6 +47,13 @@ def post_json(url, payload, headers=None, timeout=10):
         raise RuntimeError(type(err).__name__) from None
 
 
+def yes_no(conf, name):
+    value = conf.get(name, "no").strip().lower()
+    if value not in ("yes", "no"):
+        raise SystemExit(f"{name}: use yes or no")
+    return value == "yes"
+
+
 class Requests:
     """Unlock requests, in memory only: a restart forgets them and the HC4 asks again."""
 
@@ -119,6 +126,8 @@ class Requests:
 class App:
     def __init__(self, conf, devices, **limits):
         self.requests = Requests(devices, **limits)
+        self.poweroff = yes_no(conf, "deny_poweroff")
+        self.deny_label = "⛔ Deny and power off" if self.poweroff else "⛔ Deny"
         self.notifiers = {}
         names = [n.strip() for n in conf.get("notify", "").split(",") if n.strip()]
         for name in names:
@@ -149,7 +158,9 @@ class App:
         if not device:
             return "This request has expired or was already answered."
         log(f"{device}: {'approved' if approve else 'denied'}")
-        return f"{device}: approved, unlocking." if approve else f"{device}: denied."
+        if approve:
+            return f"{device}: approved, unlocking."
+        return f"{device}: denied{', powering off' if self.poweroff else ''}."
 
 
 class Telegram:
@@ -174,7 +185,7 @@ class Telegram:
         if rid:
             payload["reply_markup"] = {"inline_keyboard": [[
                 {"text": "✅ Approve", "callback_data": f"approve:{rid}"},
-                {"text": "⛔ Deny", "callback_data": f"deny:{rid}"}]]}
+                {"text": self.app.deny_label, "callback_data": f"deny:{rid}"}]]}
         self.call("sendMessage", **payload)
 
     def handle(self, update):
@@ -245,7 +256,8 @@ class Viber:
             payload["keyboard"] = {"Type": "keyboard", "DefaultHeight": False, "Buttons": [
                 {"Columns": 3, "Rows": 1, "ActionType": "reply", "Silent": True,
                  "ActionBody": f"{action}:{rid}", "Text": label}
-                for action, label in (("approve", "✅ Approve"), ("deny", "⛔ Deny"))]}
+                for action, label in (("approve", "✅ Approve"),
+                                      ("deny", self.app.deny_label))]}
         self.call("send_message", payload)
 
     def signed(self, body, signature):
@@ -309,6 +321,8 @@ class Handler(BaseHTTPRequestHandler):
         state, key = self.app.requests.fetch(device, match[1])
         if key:
             log(f"{device}: key half delivered")
+        if state == "denied" and self.app.poweroff:
+            return self.reply(403, "poweroff")
         return self.reply({"pending": 202, "denied": 403, "gone": 404,
                            "approved": 200}[state], key or state)
 
