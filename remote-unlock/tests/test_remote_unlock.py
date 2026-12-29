@@ -151,6 +151,20 @@ class ServerTest(Base):
         self.fake.viber_status = 5
         self.assertEqual(self.http("/request", "POST")[0], 502)
 
+    def test_events(self):
+        for event in srv.EVENTS:
+            self.assertEqual(self.http("/event", "POST", body=event.encode())[0], 200)
+        self.assertEqual(len(self.calls), 2 * len(srv.EVENTS))     # both apps
+        self.assertIn("hc4", self.calls[0][1]["text"])
+        self.assertEqual(self.http("/event", "POST", body=b"anything else")[0], 400)
+        self.assertEqual(self.http("/event", "POST", token="x", body=b"failed")[0], 401)
+        self.assertEqual(len(self.calls), 2 * len(srv.EVENTS))
+
+    def test_repeated_event_is_limited(self):
+        self.app.requests.min_interval = 60
+        self.assertEqual(self.http("/event", "POST", body=b"failed")[0], 200)
+        self.assertEqual(self.http("/event", "POST", body=b"failed")[0], 429)
+
     def test_oversized_body(self):
         self.assertEqual(self.http("/viber", "POST", body=b"x" * 70000)[0], 413)
 
@@ -203,8 +217,8 @@ class ClientTest(Base):
             (self.dir / "bin" / name).write_text(f"#!/bin/sh\n{text}\n")
             (self.dir / "bin" / name).chmod(0o755)
 
-    def client(self, ca="srv"):
-        proc = subprocess.Popen([*SHELL, ROOT / "hc4/client.sh"], env={
+    def client(self, *args, ca="srv"):
+        proc = subprocess.Popen([*SHELL, ROOT / "hc4/client.sh", *args], env={
             "PATH": f"{self.dir}/bin:{os.environ['PATH']}", "CONF": str(self.dir),
             "CA": str(self.dir / f"{ca}.crt"), "RUN": str(self.dir), "POLL": "0.1",
             "KMSG": str(self.dir / "log"), "RETRY": "0.1", "RESOLV": str(self.dir / "resolv"),
@@ -234,6 +248,24 @@ class ClientTest(Base):
         self.assertFalse((self.dir / "key").exists())
         self.assertFalse((self.dir / "off").exists())
         self.assertFalse((self.dir / "sysrq").exists())
+
+    def test_failed_unlock_is_reported(self):
+        (self.dir / "bin/cryptroot-unlock").write_text("#!/bin/sh\nexit 1\n")
+        proc = self.client()
+        self.press_telegram(f"approve:{self.pending()}")
+        proc.wait(15)
+        self.assertIn("failed", self.calls[-1][1]["text"])
+        self.assertFalse((self.dir / "hc4-unlock.approved").exists())
+
+    def test_start_is_reported(self):
+        self.client("event", "unlocked-approved").wait(15)
+        self.assertEqual(len(self.calls), 2)
+        self.assertIn("the system is starting", self.calls[0][1]["text"])
+
+    def test_event_without_network_does_not_wait(self):
+        (self.dir / "resolv").write_text("")
+        self.client("event", "unlocked-other").wait(3)
+        self.assertEqual(self.calls, [])
 
     def test_asks_again_after_server_restart(self):
         proc = self.client()
@@ -267,6 +299,7 @@ class PowerOffTest(ClientTest):
         proc.wait(15)
         self.assertEqual((self.dir / "off").read_text(), "-f\n")
         self.assertEqual((self.dir / "sysrq").read_text(), "o\n")
+        self.assertIn("denied, powering off now", self.calls[-1][1]["text"])
         self.assertFalse((self.dir / "key").exists())
 
     def test_already_unlocked_stays_on(self):
@@ -308,7 +341,7 @@ class TimeoutTest(unittest.TestCase):
         now[0] = 600
         self.assertIsNone(reqs.decide(rid, True))   # too late to approve
         self.assertEqual(reqs.fetch("hc4", rid)[0], "timeout")
-        self.assertEqual(reqs.fetch("hc4", rid)[0], "timeout-again")
+        self.assertEqual(reqs.fetch("hc4", rid)[0], "timeout")
         rid = reqs.create("hc4")                    # started again: a new chance
         self.assertEqual(reqs.decide(rid, True), "hc4")
         now[0] += 120                               # approved but not fetched

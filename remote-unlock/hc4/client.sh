@@ -7,6 +7,7 @@ RUN="${RUN:-/run}"
 KMSG="${KMSG:-/dev/kmsg}"
 POLL="${POLL:-3}"
 RETRY="${RETRY:-20}"
+RESOLV="${RESOLV:-/etc/resolv.conf}"
 SYSRQ="${SYSRQ:-/proc/sysrq-trigger}"
 MAPPER="${MAPPER:-/dev/mapper}"
 CRYPTTAB="${CRYPTTAB:-/cryptroot/crypttab}"
@@ -16,9 +17,7 @@ log() { echo "hc4-unlock: $*" > "$KMSG"; }
 
 # shellcheck source=/dev/null
 . "$CONF/config" || exit 1   # URL TOKEN KEY_PART
-echo $$ > "$RUN/hc4-unlock.pid"
 out="$RUN/hc4-unlock.out"
-trap 'rm -f "$out"' EXIT
 
 # HTTP status in $code. The token goes in on stdin, so ps does not show it.
 api() {
@@ -34,28 +33,51 @@ api() {
 # without checking its certificate, then do the real request with full checks.
 # Never go back before the day this initramfs was built.
 fix_clock() {
-  now=$(curl -sSk --proto =https --max-time 20 "$URL/time" 2>/dev/null | head -c 12)
+  now=$(curl -sSk --proto =https --max-time 8 "$URL/time" 2>/dev/null | head -c 12)
   case "$now" in ''|*[!0-9]*) return ;; esac
   [ "$now" -gt "$(cat "$CONF/built")" ] || return
   date -s "@$now" > /dev/null 2>&1 && log "clock set from the server"
 }
 
+# Ask the server to send a message. Short time limits: this can delay the boot.
+report() {
+  api --max-time 8 -X POST --data "$1" "$URL/event"
+  [ "$err" -ne 60 ] || fix_clock
+  [ "$code" = 200 ] || api --max-time 8 -X POST --data "$1" "$URL/event"
+  [ "$code" = 200 ] || log "message '$1' not sent (HTTP $code, curl $err)"
+}
+
+unlocked() {
+  while read -r name _; do
+    [ -z "$name" ] || ! [ -e "$MAPPER/$name" ] || return 0
+  done < "$CRYPTTAB"
+  return 1
+}
+
 # Nothing is mounted yet, so an immediate power-off is safe. If someone has just
 # unlocked the disk over SSH or on the console, leave the board running.
 power_off() {
-  while read -r name _; do
-    if [ -n "$name" ] && [ -e "$MAPPER/$name" ]; then
-      log "the disk is already unlocked: not powering off"
-      return
-    fi
-  done < "$CRYPTTAB"
-  log "denied or no answer, powering off"
+  unlocked || report "$1"
+  if unlocked; then
+    log "the disk is already unlocked: not powering off"
+    return
+  fi
+  log "$1"
   poweroff -f
   sleep 5
   echo o > "$SYSRQ"          # if poweroff did not work
 }
 
-while ! [ -s "${RESOLV:-/etc/resolv.conf}" ]; do sleep 1; done
+if [ "$1" = event ]; then
+  # Without a network there is nobody to tell, so do not delay the boot
+  if [ -s "$RESOLV" ]; then report "$2"; fi
+  rm -f "$out"
+  exit 0
+fi
+
+echo $$ > "$RUN/hc4-unlock.pid"
+trap 'rm -f "$out" "$RUN/hc4-unlock.pid"' EXIT
+while ! [ -s "$RESOLV" ]; do sleep 1; done
 
 while :; do
   api -X POST --data '' "$URL/request"
@@ -82,16 +104,19 @@ while :; do
         rm -f "$out"
         case "$part" in ''|*[!0-9a-f]*) break ;; esac
         log "approved, unlocking"
+        : > "$RUN/hc4-unlock.approved"
         if printf '%s%s' "$KEY_PART" "$part" | cryptroot-unlock > /dev/null 2>&1; then
           log "unlocked"
         else
+          rm -f "$RUN/hc4-unlock.approved"
           log "unlocking failed, use SSH or the console"
+          report failed
         fi
         exit ;;
       403)                    # a proxy such as Cloudflare can also answer 403
         case "$(cat "$out")" in
           denied) log "denied, use SSH or the console"; exit ;;
-          poweroff) power_off; exit ;;
+          poweroff-denied|poweroff-timeout) power_off "$(cat "$out")"; exit ;;
         esac ;;
       *) break ;;             # expired, or the server restarted: ask again
     esac

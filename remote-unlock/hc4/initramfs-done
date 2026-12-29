@@ -1,0 +1,17 @@
+#!/bin/sh
+# Runs once the root file system is mounted, however the disk was unlocked:
+# stops the client and reports the start. This must be a local-bottom script,
+# because dropbear shuts the network down in init-bottom.
+[ "$1" = prereqs ] && exit 0
+[ -x /bin/hc4-unlock ] || exit 0
+pid=$(cat /run/hc4-unlock.pid 2>/dev/null) && kill -TERM -"$pid" 2>/dev/null
+# rootmnt is set by the initramfs
+if [ -d "${rootmnt:-/root}/etc" ]; then
+  if [ -e /run/hc4-unlock.approved ]; then
+    /bin/hc4-unlock event unlocked-approved
+  else
+    /bin/hc4-unlock event unlocked-other
+  fi
+fi
+rm -f /run/hc4-unlock.*
+exit 0

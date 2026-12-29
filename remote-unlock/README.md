@@ -49,6 +49,16 @@ It asks for your disk passphrase and prints one secret line. On the server run t
 
 Reboot the HC4 and approve the message.
 
+## Messages from the HC4
+
+Besides the question, you get a message when:
+
+- the disk is unlocked and the system starts, after your approval or over SSH or the console
+- you approved, but unlocking failed
+- the HC4 is about to power off, because of Deny or no answer
+
+The start message means that the root file system is mounted. It does not say whether all services started. If the server does not answer, the HC4 tries for at most about 25 seconds and then starts normally.
+
 ## Power off on Deny
 
 By default, Deny only stops the request, and the HC4 keeps waiting for SSH or the console. To power it off instead, set this in `data/config.ini` on the server and run `docker compose restart`:

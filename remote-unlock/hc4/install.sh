@@ -25,7 +25,8 @@ if [[ $arg == remove ]]; then
     cryptsetup luksKillSlot "$dev" "$SLOT"
   fi
   rm -rf "$CONF" "$LIB" "$IT/hooks/hc4-unlock" \
-    "$IT/scripts/init-premount/hc4-unlock" "$IT/scripts/init-bottom/hc4-unlock"
+    "$IT/scripts/init-premount/hc4-unlock" "$IT/scripts/init-bottom/hc4-unlock" \
+    "$IT/scripts/local-bottom/hc4-unlock"
   update-initramfs -u
   echo "Removed. On the server run: docker compose run --rm hc4-unlock remove-device $NAME"
   exit
@@ -58,7 +59,7 @@ printf 'URL=%s\nTOKEN=%s\nKEY_PART=%s\n' "$url" "$token" "$here" > "$CONF/config
 install -D -m 755 client.sh "$LIB/client.sh"
 install -D -m 755 initramfs-hook "$IT/hooks/hc4-unlock"
 install -D -m 755 initramfs-start "$IT/scripts/init-premount/hc4-unlock"
-install -D -m 755 initramfs-stop "$IT/scripts/init-bottom/hc4-unlock"
+install -D -m 755 initramfs-done "$IT/scripts/local-bottom/hc4-unlock"
 chmod 700 /boot              # the initramfs now holds this board's half of the key
 update-initramfs -u
 

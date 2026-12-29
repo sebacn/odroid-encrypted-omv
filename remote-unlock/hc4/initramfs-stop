@@ -1,7 +1,0 @@
-#!/bin/sh
-# Stops the unlock client once the disk is open, however it was unlocked
-[ "$1" = prereqs ] && exit 0
-pid=$(cat /run/hc4-unlock.pid 2>/dev/null) || exit 0
-kill -TERM -"$pid" 2>/dev/null
-rm -f /run/hc4-unlock.pid /run/hc4-unlock.out
-exit 0

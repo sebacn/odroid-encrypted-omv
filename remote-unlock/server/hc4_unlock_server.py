@@ -26,6 +26,14 @@ PREFIX = "/hc4-unlock"
 CONF_DIR = Path(os.environ.get("HC4_UNLOCK_DATA", "/data"))
 MAX_BODY = 64 * 1024
 ENROLL = re.compile(r"hc4unlock1:([a-z0-9-]{1,32}):([0-9a-f]{64}):([0-9a-f]{64})")
+# What an HC4 may report, and the message for it
+EVENTS = {
+    "unlocked-approved": "✅ {}: disk unlocked after your approval, the system is starting.",
+    "unlocked-other": "✅ {}: disk unlocked over SSH or on the console, the system is starting.",
+    "failed": "❌ {}: approved, but unlocking the disk failed. Use SSH or the console.",
+    "poweroff-denied": "🔌 {}: denied, powering off now.",
+    "poweroff-timeout": "🔌 {}: no answer, powering off now.",
+}
 DECISION = re.compile(r"(approve|deny):([0-9a-f]{16})")
 
 
@@ -73,6 +81,7 @@ class Requests:
         self.lock = threading.Lock()
         self.active = {}      # device -> {"id", "state", "until"}
         self.last_sent = {}   # device -> time of the last message
+        self.last_event = {}  # (device, event) -> time of the last message
 
     def authenticate(self, token):
         digest = hashlib.sha256(token.encode()).hexdigest()
@@ -93,6 +102,19 @@ class Requests:
             self.active[device] = {"id": rid, "state": "pending",
                                    "until": now + self.pending_ttl}
             return rid
+
+    def allow_event(self, device, event):
+        """Limit repeated messages, in case someone has the device's token."""
+        with self.lock:
+            now = self.clock()
+            if now - self.last_event.get((device, event), float("-inf")) < self.min_interval:
+                return False
+            self.last_event[device, event] = now
+            return True
+
+    def forget_event(self, device, event):
+        with self.lock:
+            self.last_event.pop((device, event), None)
 
     def cancel(self, device, rid):
         with self.lock:
@@ -132,10 +154,6 @@ class Requests:
             if req["state"] == "approved":
                 del self.active[device]
                 return "approved", self.devices[device]["key_part"]
-            if req["state"] == "timeout":
-                first = not req.get("told")
-                req["told"] = True
-                return "timeout" if first else "timeout-again", None
             return req["state"], None
 
 
@@ -179,7 +197,7 @@ class App:
         log(f"{device}: {'approved' if approve else 'denied'}")
         if approve:
             return f"{device}: approved, unlocking."
-        return f"{device}: denied{', powering off' if self.poweroff else ''}."
+        return f"{device}: denied{', it will power off' if self.poweroff else ''}."
 
 
 class Telegram:
@@ -341,13 +359,9 @@ class Handler(BaseHTTPRequestHandler):
         if key:
             log(f"{device}: key half delivered")
         if state == "denied" and self.app.poweroff:
-            return self.reply(403, "poweroff")
-        if state.startswith("timeout"):
-            self.reply(403, "poweroff")
-            if state == "timeout":
-                log(f"{device}: no answer, powering off")
-                self.app.notify(f"{device}: no answer, powering off.")
-            return None
+            return self.reply(403, "poweroff-denied")
+        if state == "timeout":
+            return self.reply(403, "poweroff-timeout")
         return self.reply({"pending": 202, "denied": 403, "gone": 404,
                            "approved": 200}[state], key or state)
 
@@ -358,6 +372,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(413)
         if self.path == f"{PREFIX}/request":
             return self.new_request()
+        if self.path == f"{PREFIX}/event":
+            return self.event(body.decode("ascii", "replace"))
         viber = self.app.notifiers.get("viber")
         if self.path == f"{PREFIX}/viber" and viber:
             if not viber.signed(body, self.headers.get("X-Viber-Content-Signature", "")):
@@ -369,6 +385,20 @@ class Handler(BaseHTTPRequestHandler):
                 log(f"viber: event failed: {err}")
             return None
         return self.reply(404)
+
+    def event(self, event):
+        device = self.device()
+        if not device:
+            return self.reply(401)
+        if event not in EVENTS:
+            return self.reply(400)
+        if not self.app.requests.allow_event(device, event):
+            return self.reply(429)
+        log(f"{device}: {event}")
+        if not self.app.notify(EVENTS[event].format(device)):
+            self.app.requests.forget_event(device, event)
+            return self.reply(502)
+        return self.reply(200)
 
     def new_request(self):
         device = self.device()
