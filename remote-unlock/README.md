@@ -4,6 +4,8 @@ When the HC4 starts, you get a Telegram or Viber message with **Approve** and **
 
 The HC4 only makes outgoing HTTPS connections, so it can stay behind NAT and a firewall.
 
+The [diagram in the main README](../README.md#phone-approval-optional) shows each step.
+
 ## How the key is protected
 
 - The disk gets an extra random key in its own LUKS slot (7). Your passphrase is not used or sent.
