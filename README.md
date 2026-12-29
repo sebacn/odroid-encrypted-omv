@@ -55,6 +55,45 @@ Check that each step works before the next one.
 
 Approve each start in Telegram or Viber. SSH unlock keeps working. The [full guide](remote-unlock/README.md) explains the bots, nginx, Cloudflare and all options.
 
+```mermaid
+sequenceDiagram
+    autonumber
+    participant H as HC4<br/>(key half A)
+    participant S as Your server<br/>(key half B)
+    participant M as Telegram / Viber
+    actor Y as You
+
+    Note over H: Power on, root disk is locked
+    H->>S: May I unlock? (HTTPS through Cloudflare and nginx)
+    S->>M: Question with two buttons
+    M->>Y: "hc4 wants to unlock its disk"
+    loop Every 3 seconds
+        H->>S: Any answer yet?
+    end
+
+    alt You press Approve
+        Y->>M: Approve
+        M->>S: Approved
+        S-->>H: Key half B, only once
+        Note over H: A + B unlock the root disk
+        H->>S: Unlocked, starting
+        S->>Y: Message: system is starting
+        Note over H: Keys on the root disk<br/>unlock the data disks, then<br/>OpenMediaVault starts its services
+    else You press Deny
+        Y->>M: Deny
+        M->>S: Denied
+        S-->>H: Denied
+        Note over H: Waits for SSH,<br/>or powers off (optional)
+    else No answer
+        Note over H: Asks again, or powers off<br/>after 10 minutes (optional)
+    end
+    Note over H,Y: SSH on port 2022 can unlock the disk at any time while it waits
+```
+
+The HC4 only makes outgoing connections, so it works behind NAT and a firewall. Neither key half opens the disk alone.
+
+To set it up:
+
 1. On the Ubuntu server, with the Docker network of your nginx container:
 
        curl -fsSL https://raw.githubusercontent.com/sebacn/odroid-hc4-encrypted-omv/main/remote-unlock/server/install.sh | sudo bash -s -- your_nginx_network
