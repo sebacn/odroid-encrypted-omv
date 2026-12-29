@@ -45,11 +45,11 @@ fix_clock() {
 power_off() {
   while read -r name _; do
     if [ -n "$name" ] && [ -e "$MAPPER/$name" ]; then
-      log "denied, but the disk is already unlocked: not powering off"
+      log "the disk is already unlocked: not powering off"
       return
     fi
   done < "$CRYPTTAB"
-  log "denied, powering off"
+  log "denied or no answer, powering off"
   poweroff -f
   sleep 5
   echo o > "$SYSRQ"          # if poweroff did not work

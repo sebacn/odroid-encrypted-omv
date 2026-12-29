@@ -55,7 +55,13 @@ By default, Deny only stops the request, and the HC4 keeps waiting for SSH or th
 
     deny_poweroff = yes
 
-The button then says **Deny and power off**. To start the HC4 again you need physical access: press its power button or reconnect the power. If the disk was already unlocked another way, the HC4 stays on. No answer never powers it off.
+The button then says **Deny and power off**. To start the HC4 again you need physical access: press its power button or reconnect the power. If the disk was already unlocked another way, the HC4 stays on.
+
+With this option on, the HC4 also powers off when nobody answers within 10 minutes. Change the time in minutes, or use `0` to keep it waiting:
+
+    poweroff_timeout = 10
+
+The time starts when the message has been sent, so a failed internet connection or server alone does not power it off. SSH unlock must also be finished within this time. **After a power cut the HC4 starts, asks, and stays off if you miss the message.**
 
 ## Updates
 

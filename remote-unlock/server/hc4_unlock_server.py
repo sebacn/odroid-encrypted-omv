@@ -54,14 +54,22 @@ def yes_no(conf, name):
     return value == "yes"
 
 
+def minutes(conf, name, default):
+    value = conf.get(name, default).strip()
+    if not re.fullmatch(r"[0-9]{1,4}", value) or int(value) > 1440:
+        raise SystemExit(f"{name}: use whole minutes from 0 to 1440")
+    return int(value)
+
+
 class Requests:
     """Unlock requests, in memory only: a restart forgets them and the HC4 asks again."""
 
     def __init__(self, devices, pending_ttl=1800, approved_ttl=120, min_interval=60,
-                 clock=time.monotonic):
+                 poweroff_on_timeout=False, clock=time.monotonic):
         self.devices, self.clock = devices, clock
         self.pending_ttl, self.approved_ttl = pending_ttl, approved_ttl
         self.min_interval = min_interval
+        self.poweroff_on_timeout = poweroff_on_timeout
         self.lock = threading.Lock()
         self.active = {}      # device -> {"id", "state", "until"}
         self.last_sent = {}   # device -> time of the last message
@@ -95,6 +103,10 @@ class Requests:
     def _live(self, device):
         req = self.active.get(device)
         if req and self.clock() >= req["until"]:
+            if req["state"] == "pending" and self.poweroff_on_timeout:
+                # Remember it until the HC4 has been told or asks again
+                req.update(state="timeout", until=float("inf"))
+                return req
             del self.active[device]
             return None
         return req
@@ -120,13 +132,20 @@ class Requests:
             if req["state"] == "approved":
                 del self.active[device]
                 return "approved", self.devices[device]["key_part"]
+            if req["state"] == "timeout":
+                first = not req.get("told")
+                req["told"] = True
+                return "timeout" if first else "timeout-again", None
             return req["state"], None
 
 
 class App:
     def __init__(self, conf, devices, **limits):
-        self.requests = Requests(devices, **limits)
         self.poweroff = yes_no(conf, "deny_poweroff")
+        self.timeout = minutes(conf, "poweroff_timeout", "10") if self.poweroff else 0
+        if self.timeout:
+            limits = {"pending_ttl": self.timeout * 60, "poweroff_on_timeout": True, **limits}
+        self.requests = Requests(devices, **limits)
         self.deny_label = "⛔ Deny and power off" if self.poweroff else "⛔ Deny"
         self.notifiers = {}
         names = [n.strip() for n in conf.get("notify", "").split(",") if n.strip()]
@@ -323,6 +342,12 @@ class Handler(BaseHTTPRequestHandler):
             log(f"{device}: key half delivered")
         if state == "denied" and self.app.poweroff:
             return self.reply(403, "poweroff")
+        if state.startswith("timeout"):
+            self.reply(403, "poweroff")
+            if state == "timeout":
+                log(f"{device}: no answer, powering off")
+                self.app.notify(f"{device}: no answer, powering off.")
+            return None
         return self.reply({"pending": 202, "denied": 403, "gone": 404,
                            "approved": 200}[state], key or state)
 
@@ -355,9 +380,11 @@ class Handler(BaseHTTPRequestHandler):
         address = re.sub(r"[^0-9a-fA-F.:]", "", self.headers.get("X-Real-IP", ""))[:45]
         when = time.strftime("%Y-%m-%d %H:%M:%S %Z")
         log(f"{device}: unlock requested from {address or 'unknown'}")
+        limit = self.app.timeout
+        warning = f"\nWithout an answer it powers off in {limit} min." if limit else ""
         if not self.app.notify(f"🔐 {device} wants to unlock its disk.\n"
                                f"Time: {when}\nInternet address: {address or 'unknown'}\n\n"
-                               "Approve only if you expect it to start now.", rid):
+                               "Approve only if you expect it to start now." + warning, rid):
             self.app.requests.cancel(device, rid)
             return self.reply(502)
         return self.reply(200, rid)

@@ -277,6 +277,16 @@ class PowerOffTest(ClientTest):
         self.assertFalse((self.dir / "off").exists())
         self.assertFalse((self.dir / "sysrq").exists())
 
+    def test_no_answer(self):
+        self.app.requests.pending_ttl = 1
+        proc = self.client()
+        self.pending()
+        self.assertIn("powers off in 10 min", self.calls[0][1]["text"])
+        proc.wait(20)
+        self.assertEqual((self.dir / "off").read_text(), "-f\n")
+        self.assertFalse((self.dir / "key").exists())
+        self.assertIn("no answer", self.calls[-1][1]["text"])
+
     def test_viber_label(self):
         self.client()
         self.pending()
@@ -285,6 +295,38 @@ class PowerOffTest(ClientTest):
                 break
             time.sleep(0.05)
         self.assertIn("power off", self.calls[1][1]["keyboard"]["Buttons"][1]["Text"])
+
+
+class TimeoutTest(unittest.TestCase):
+    def test_expiry(self):
+        now = [0]
+        reqs = srv.Requests(DEVICES, pending_ttl=600, poweroff_on_timeout=True,
+                            clock=lambda: now[0])
+        rid = reqs.create("hc4")
+        now[0] = 599
+        self.assertEqual(reqs.fetch("hc4", rid)[0], "pending")
+        now[0] = 600
+        self.assertIsNone(reqs.decide(rid, True))   # too late to approve
+        self.assertEqual(reqs.fetch("hc4", rid)[0], "timeout")
+        self.assertEqual(reqs.fetch("hc4", rid)[0], "timeout-again")
+        rid = reqs.create("hc4")                    # started again: a new chance
+        self.assertEqual(reqs.decide(rid, True), "hc4")
+        now[0] += 120                               # approved but not fetched
+        self.assertEqual(reqs.fetch("hc4", rid)[0], "gone")
+
+    def test_setting(self):
+        def app(**conf):
+            return srv.App({"notify": "telegram", "telegram_token": "T", **conf}, DEVICES)
+        off = app(poweroff_timeout="5")
+        self.assertFalse(off.requests.poweroff_on_timeout)
+        self.assertEqual(off.requests.pending_ttl, 1800)
+        self.assertEqual(app(deny_poweroff="yes").requests.pending_ttl, 600)
+        self.assertEqual(app(deny_poweroff="yes", poweroff_timeout="5").requests.pending_ttl, 300)
+        self.assertFalse(app(deny_poweroff="yes", poweroff_timeout="0")
+                         .requests.poweroff_on_timeout)
+        for bad in ("-1", "x", "1441", ""):
+            with self.assertRaises(SystemExit):
+                app(deny_poweroff="yes", poweroff_timeout=bad)
 
 
 class ConfigTest(unittest.TestCase):
