@@ -1,12 +1,16 @@
 #!/bin/bash
 # Make OpenMediaVault wait for the encrypted data disks. Run as root.
-#   ./data-disks.sh install       set up the waiting
-#   ./data-disks.sh remove        undo it
+#   data-disks.sh install         set up or update the waiting
+#   hc4-data-disks remove         undo it
 #   hc4-data-disks status         show the disks
 #   hc4-data-disks retry          check again and start the services
 #   hc4-data-disks start-anyway   start the services with a disk missing, until reboot
 # It never formats, opens or changes a disk. OpenMediaVault's LUKS plugin does that.
+# Works from a folder or straight from GitHub:
+#   curl -fsSL <address of this file> | bash -s -- install
 set -euo pipefail
+
+RAW="${RAW:-https://raw.githubusercontent.com/sebacn/odroid-hc4-encrypted-omv/${REF:-main}/remote-unlock/hc4}"
 
 CRYPTTAB="${CRYPTTAB:-/etc/crypttab}"
 FSTAB="${FSTAB:-/etc/fstab}"
@@ -73,9 +77,23 @@ start_services() {
   done
 }
 
+# Copy this script to $SELF, also when it was piped into bash
+install_self() {
+  local file="${BASH_SOURCE[0]:-}" tmp
+  tmp=$(mktemp)
+  if [[ -f $file ]]; then
+    cat "$file" > "$tmp"
+  else
+    curl -fsSL "$RAW/data-disks.sh" -o "$tmp"
+  fi
+  bash -n "$tmp"
+  install -m 755 "$tmp" "$SELF"
+  rm -f "$tmp"
+}
+
 install_units() {
   local unit
-  install -m 755 "$0" "$SELF"
+  install_self
   cat > "$UNITS/hc4-data-disks.service" <<UNIT
 [Unit]
 Description=Wait for the encrypted data disks
@@ -134,5 +152,5 @@ case "$cmd" in
     left=$(missing); echo "${left:-All data disks are unlocked and mounted.}" ;;
   retry) rm -f "$SKIP"; start_services ;;
   start-anyway) : > "$SKIP"; start_services ;;
-  *) sed -n '2,8s/^# \{0,1\}//p' "$0"; exit 1 ;;
+  *) echo "Use: install, remove, status, retry or start-anyway" >&2; exit 1 ;;
 esac

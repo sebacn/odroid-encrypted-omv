@@ -10,9 +10,23 @@ Builds a Debian 13 image for the Odroid HC4 with an encrypted Btrfs root (LUKS2)
 
 You need Ubuntu 24.04 on a PC, in a full VM or in WSL2, with 8 GB RAM and about 50 GB free. In WSL, keep the files inside Linux (`~`), not under `/mnt/c`.
 
+    curl -fsSLO https://raw.githubusercontent.com/sebacn/odroid-hc4-encrypted-omv/main/build-hc4-image.sh
     sudo bash build-hc4-image.sh ~/.ssh/id_ed25519.pub 2>&1 | tee build.log
 
 The image ends up in `/opt/armbian-build/output/images`. Settings you can change with environment variables: `WORK`, `ARMBIAN_BRANCH` (default `v26.11`) and `PORT` (default `2022`). Put them after `sudo`: `sudo PORT=2222 bash build-hc4-image.sh ...`
+
+This image contains Debian, the encrypted root and SSH unlock. OpenMediaVault, phone approval and the data disks are installed later on the running HC4, so they never need a new image:
+
+| Step | Where | How |
+|---|---|---|
+| 1. Build the image | PC | [Build](#build) |
+| 2. Start it and set your own passphrase | HC4 | [First boot](#first-boot) |
+| 3. Install OpenMediaVault | HC4 | [First boot](#first-boot), step 7 |
+| 4. Phone approval: server part (optional) | Ubuntu server | [Phone approval](#phone-approval-optional) |
+| 5. Phone approval: HC4 part (optional) | HC4 | [Phone approval](#phone-approval-optional) |
+| 6. Encrypted data disks (optional) | HC4 | [Data disks](#data-disks-optional) |
+
+Check that each step works before the next one.
 
 ## First boot
 
@@ -33,11 +47,35 @@ The image ends up in `/opt/armbian-build/output/images`. Settings you can change
 7. Install OpenMediaVault: `armbian-config --cmd OMV001`
 8. Once it works, delete every copy of the image.
 
-To approve the unlock from your phone with Telegram or Viber, see [remote-unlock](remote-unlock/README.md).
-
 **Nothing on the serial console after `Starting kernel ...`?** That is normal: kernel messages are off and the passphrase prompt goes to HDMI. Try SSH first. To see everything on serial, set `verbosity=7` in `/boot/armbianEnv.txt` and add `extraargs=ignore_loglevel earlycon console=ttyAML0,115200`.
 
 `/boot` is not encrypted, because the board has to start from it.
+
+## Phone approval (optional)
+
+Approve each start in Telegram or Viber. SSH unlock keeps working. The [full guide](remote-unlock/README.md) explains the bots, nginx, Cloudflare and all options.
+
+1. On the Ubuntu server, with the Docker network of your nginx container:
+
+       curl -fsSL https://raw.githubusercontent.com/sebacn/odroid-hc4-encrypted-omv/main/remote-unlock/server/install.sh | sudo bash -s -- your_nginx_network
+
+2. Add the bot token, start the service and add it to nginx, as the script and the guide say.
+3. On the HC4, as root:
+
+       curl -fsSL https://raw.githubusercontent.com/sebacn/odroid-hc4-encrypted-omv/main/remote-unlock/hc4/install.sh | bash -s -- https://your.domain
+
+4. On the server, in `/opt/hc4-unlock`, paste the line the HC4 printed:
+
+       docker compose run --rm hc4-unlock add-device
+       docker compose restart
+
+5. Reboot the HC4 and approve the message.
+
+## Data disks (optional)
+
+OpenMediaVault's LUKS plugin encrypts the disks and unlocks them after the root disk. **Creating an encrypted device erases the disk.** Follow [these steps](remote-unlock/README.md#encrypted-data-disks), then make OpenMediaVault wait for the disks. On the HC4, as root:
+
+    curl -fsSL https://raw.githubusercontent.com/sebacn/odroid-hc4-encrypted-omv/main/remote-unlock/hc4/data-disks.sh | bash -s -- install
 
 ## License
 

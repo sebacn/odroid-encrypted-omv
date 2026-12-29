@@ -11,43 +11,55 @@ The HC4 only makes outgoing HTTPS connections, so it can stay behind NAT and a f
 - The server hands out its half once, within 2 minutes of your approval. Only the user id in the configuration can approve.
 - `/boot` is not encrypted. Someone with the SD card can send a real-looking request, so **approve only when you expect a start**. If the HC4 is stolen: deny, then revoke it on the server.
 
+The scripts run straight from GitHub as root. To read one first, open its address in a browser.
+
 ## 1. Server (Ubuntu, nginx in Docker)
 
-Copy the `server` folder to the server, then in that folder:
+1. Find the Docker network of your nginx container:
 
-    sudo install -d -m 700 -o 10001 -g 10001 data
-    sudo install -m 600 -o 10001 -g 10001 config.ini.example data/config.ini
-    docker network ls                          # find the network of your nginx container
-    echo "PROXY_NETWORK=your_nginx_network" > .env
-    sudo nano data/config.ini                  # choose the apps, add the bot tokens
-    docker compose up -d --build
+       docker network ls
 
-Add `nginx-location.conf` to your HTTPS site and reload nginx. `https://your.domain/hc4-unlock/time` must show a number.
+2. Install the service in `/opt/hc4-unlock`, with that network name at the end:
 
-In Cloudflare, add a rule that skips bot checks and challenges for paths starting with `/hc4-unlock/`. The HC4 and Viber cannot solve them.
+       curl -fsSL https://raw.githubusercontent.com/sebacn/odroid-hc4-encrypted-omv/main/remote-unlock/server/install.sh | sudo bash -s -- your_nginx_network
 
-**Telegram:** create a bot with @BotFather. Send `/id` to it, put the number in `telegram_user`, then `docker compose restart`. Use a bot that nothing else uses.
+3. Choose the apps and add the bot token (see below), then start it:
 
-**Viber:** put the token in `config.ini` and restart, then:
+       sudo nano /opt/hc4-unlock/data/config.ini
+       cd /opt/hc4-unlock && sudo docker compose up -d --build
+
+4. Put the contents of `/opt/hc4-unlock/nginx-location.conf` into the `server { }` block of your HTTPS site and reload nginx.
+5. In Cloudflare, add a rule that skips bot checks and challenges for paths starting with `/hc4-unlock/`. The HC4 and Viber cannot solve them.
+6. Check: `https://your.domain/hc4-unlock/time` must show a number.
+
+Run all `docker compose` commands below in `/opt/hc4-unlock`, with `sudo` if needed.
+
+**Telegram:** create a bot with @BotFather and put its token in `telegram_token`. After the start, send `/id` to the bot, put the number in `telegram_user`, then `docker compose restart`. Use a bot that nothing else uses.
+
+**Viber:** put the token in `viber_token` and restart, then:
 
     docker compose run --rm hc4-unlock viber-webhook https://your.domain
 
 This **replaces the bot's current webhook**, so another program using the same bot stops getting messages. Send `id` to the bot, put the answer in `viber_user` and restart.
 
-Check: `docker compose run --rm hc4-unlock test-message`
+Check the messages: `docker compose run --rm hc4-unlock test-message`
 
 ## 2. HC4
 
-First set your own disk passphrase and test it with a reboot. Then copy the `hc4` folder to the HC4 and run as root:
+First set your own disk passphrase and test it with a reboot.
 
-    ./install.sh https://your.domain
+1. On the HC4, as root:
 
-It asks for your disk passphrase and prints one secret line. On the server run this and paste the line:
+       curl -fsSL https://raw.githubusercontent.com/sebacn/odroid-hc4-encrypted-omv/main/remote-unlock/hc4/install.sh | bash -s -- https://your.domain
 
-    docker compose run --rm hc4-unlock add-device
-    docker compose restart
+   It asks for your disk passphrase and prints one secret line.
 
-Reboot the HC4 and approve the message.
+2. On the server, run this and paste the line:
+
+       docker compose run --rm hc4-unlock add-device
+       docker compose restart
+
+3. Reboot the HC4 and approve the message.
 
 ## Messages from the HC4
 
@@ -68,9 +80,9 @@ One approval opens everything: the keys of the data disks are on the encrypted r
 3. Unlock both devices, then create and mount the file systems in **Storage > File Systems**.
 4. Turn on auto-unlock for each device, with the **key file** method.
 5. Download a header backup of each device and keep it off the HC4. A damaged header makes the data unreadable.
-6. As root, in the `hc4` folder, make OpenMediaVault wait for the disks:
+6. As root on the HC4, make OpenMediaVault wait for the disks:
 
-       ./data-disks.sh install
+       curl -fsSL https://raw.githubusercontent.com/sebacn/odroid-hc4-encrypted-omv/main/remote-unlock/hc4/data-disks.sh | bash -s -- install
 
 7. Reboot, approve, and check with `hc4-data-disks status`.
 
@@ -79,7 +91,7 @@ At each start Samba, NFS, rsync, Docker and the OpenMediaVault engine wait up to
 - `hc4-data-disks retry` after you fixed the problem
 - `hc4-data-disks start-anyway` to start with the disks that work, until the next reboot
 
-`./data-disks.sh remove` undoes the waiting. It does not change the disks.
+`hc4-data-disks remove` undoes the waiting. It does not change the disks.
 
 ## Power off on Deny
 
@@ -101,8 +113,8 @@ Package and kernel updates on the HC4 rebuild the initramfs, and the unlock clie
 
 These need action:
 
-- **New image on the SD card:** run `install.sh` again.
-- **New server address:** run `./install.sh remove`, then install with the new address.
+- **New image on the SD card:** install again and add the new line on the server.
+- **New server address:** remove it (see below), then install with the new address.
 - **Do not remove** `curl`, `dropbear-initramfs` or `cryptsetup-initramfs`.
 
 After a kernel or Debian version update, check before you reboot (as root):
@@ -114,13 +126,18 @@ The newest kernel must list all five files, and `uInitrd` must point to the same
 
 SSH unlock uses the same initramfs. Before a Debian version upgrade, make a backup and have a serial or HDMI console ready.
 
-To update the server, run this in the `server` folder. The settings in `data` are kept:
+To get a new version of these scripts, update the server first, then the HC4. Settings and keys are kept:
 
-    docker compose build --pull && docker compose up -d
+    # server
+    curl -fsSL https://raw.githubusercontent.com/sebacn/odroid-hc4-encrypted-omv/main/remote-unlock/server/install.sh | sudo bash
+
+    # HC4, as root
+    curl -fsSL https://raw.githubusercontent.com/sebacn/odroid-hc4-encrypted-omv/main/remote-unlock/hc4/install.sh | bash -s -- update
+    curl -fsSL https://raw.githubusercontent.com/sebacn/odroid-hc4-encrypted-omv/main/remote-unlock/hc4/data-disks.sh | bash -s -- install    # only if you use it
 
 ## Remove or revoke
 
-- HC4: `./install.sh remove`
+- HC4: `curl -fsSL https://raw.githubusercontent.com/sebacn/odroid-hc4-encrypted-omv/main/remote-unlock/hc4/install.sh | bash -s -- remove`
 - Server: `docker compose run --rm hc4-unlock remove-device hc4`, then `docker compose restart`
 
 ## If no message arrives
