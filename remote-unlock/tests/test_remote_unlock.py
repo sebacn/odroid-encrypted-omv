@@ -250,6 +250,51 @@ class DataDisksTest(unittest.TestCase):
         self.assertEqual(self.run_it()[1], 0)
 
 
+@unittest.skipUnless(os.geteuid() == 0, "needs root")
+class ServerInstallTest(unittest.TestCase):
+    """server/install.sh piped into bash, in a temporary folder with a fake docker."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        (self.dir / "bin").mkdir()
+        docker = self.dir / "bin/docker"
+        docker.write_text(f'#!/bin/sh\necho "$*" >> {self.dir}/docker\n'
+                          '[ "$*" != "network inspect wrong" ]\n')
+        docker.chmod(0o755)
+        self.data = self.dir / "opt/data"
+
+    def pipe(self, *args, raw=ROOT / "server"):
+        with open(ROOT / "server/install.sh", encoding="utf-8") as script:
+            return subprocess.run(["bash", "-s", "--", *args], stdin=script, text=True,
+                                  capture_output=True, timeout=20, cwd=self.dir, env={
+                                      "PATH": f"{self.dir}/bin:{os.environ['PATH']}",
+                                      "DIR": str(self.dir / "opt"), "RAW": f"file://{raw}"})
+
+    def test_install_then_update_keeps_settings(self):
+        first = self.pipe("proxy")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertIn("Add your bot token", first.stdout)
+        self.assertNotIn("compose up", (self.dir / "docker").read_text())
+        config = self.data / "config.ini"
+        self.assertEqual((config.stat().st_mode & 0o777, config.stat().st_uid), (0o600, 10001))
+        self.assertEqual(self.data.stat().st_mode & 0o777, 0o700)
+        text = config.read_text().replace("telegram_token =", "telegram_token = T")
+        config.write_text(text)
+        (self.data / "devices.json").write_text("{}")
+        again = self.pipe()                      # remembers the network
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertEqual(config.read_text(), text)
+        self.assertTrue((self.data / "devices.json").exists())
+        self.assertIn("compose up -d --build", (self.dir / "docker").read_text())
+
+    def test_wrong_network_or_failed_download_changes_nothing(self):
+        self.assertEqual(self.pipe("wrong").returncode, 1)
+        self.assertEqual(self.pipe("proxy", raw=self.dir / "none").returncode, 1)
+        self.assertFalse((self.dir / "opt").exists())
+
+
 class LimitTest(unittest.TestCase):
     def test_times(self):
         now = [0]

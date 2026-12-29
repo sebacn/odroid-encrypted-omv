@@ -7,10 +7,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - run: shellcheck *.sh remote-unlock/hc4/*
+      - run: shellcheck *.sh remote-unlock/hc4/* remote-unlock/server/*.sh
   remote-unlock:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - run: python3 remote-unlock/tests/test_remote_unlock.py
+      - run: sudo python3 remote-unlock/tests/test_remote_unlock.py
       - run: docker build remote-unlock/server
