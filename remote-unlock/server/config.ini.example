@@ -1,0 +1,18 @@
+[server]
+# telegram, viber, or both: telegram, viber
+notify = telegram
+
+# yes: Deny also powers off the HC4. no: it keeps waiting for SSH or the console.
+deny_poweroff = no
+
+# Only with deny_poweroff = yes: also power off after this many minutes without
+# an answer. 0 = never.
+poweroff_timeout = 10
+
+# From @BotFather. Send /id to the bot to get your user id.
+telegram_token =
+telegram_user =
+
+# From the Viber admin panel. Send "id" to the bot to get your user id.
+viber_token =
+viber_user =

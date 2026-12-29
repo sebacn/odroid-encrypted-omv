@@ -1,0 +1,5 @@
+#!/bin/sh
+# Starts the unlock client in the background. dropbear sets up the network.
+[ "$1" = prereqs ] && { echo dropbear; exit 0; }
+[ -x /bin/hc4-unlock ] || exit 0
+setsid /bin/hc4-unlock < /dev/null > /dev/null 2>&1 &

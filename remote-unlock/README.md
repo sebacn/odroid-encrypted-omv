@@ -1,0 +1,136 @@
+# Unlock the HC4 from your phone
+
+When the HC4 starts, you get a Telegram or Viber message with **Approve** and **Deny**. Approve, and the disk unlocks. SSH on port 2022 and the console keep working as before.
+
+The HC4 only makes outgoing HTTPS connections, so it can stay behind NAT and a firewall.
+
+## How the key is protected
+
+- The disk gets an extra random key in its own LUKS slot (7). Your passphrase is not used or sent.
+- Half of that key is on the HC4, the other half on the server. Neither half opens the disk alone. Telegram, Viber and Cloudflare never see the HC4's half.
+- The server hands out its half once, within 2 minutes of your approval. Only the user id in the configuration can approve.
+- `/boot` is not encrypted. Someone with the SD card can send a real-looking request, so **approve only when you expect a start**. If the HC4 is stolen: deny, then revoke it on the server.
+
+## 1. Server (Ubuntu, nginx in Docker)
+
+Copy the `server` folder to the server, then in that folder:
+
+    sudo install -d -m 700 -o 10001 -g 10001 data
+    sudo install -m 600 -o 10001 -g 10001 config.ini.example data/config.ini
+    docker network ls                          # find the network of your nginx container
+    echo "PROXY_NETWORK=your_nginx_network" > .env
+    sudo nano data/config.ini                  # choose the apps, add the bot tokens
+    docker compose up -d --build
+
+Add `nginx-location.conf` to your HTTPS site and reload nginx. `https://your.domain/hc4-unlock/time` must show a number.
+
+In Cloudflare, add a rule that skips bot checks and challenges for paths starting with `/hc4-unlock/`. The HC4 and Viber cannot solve them.
+
+**Telegram:** create a bot with @BotFather. Send `/id` to it, put the number in `telegram_user`, then `docker compose restart`. Use a bot that nothing else uses.
+
+**Viber:** put the token in `config.ini` and restart, then:
+
+    docker compose run --rm hc4-unlock viber-webhook https://your.domain
+
+This **replaces the bot's current webhook**, so another program using the same bot stops getting messages. Send `id` to the bot, put the answer in `viber_user` and restart.
+
+Check: `docker compose run --rm hc4-unlock test-message`
+
+## 2. HC4
+
+First set your own disk passphrase and test it with a reboot. Then copy the `hc4` folder to the HC4 and run as root:
+
+    ./install.sh https://your.domain
+
+It asks for your disk passphrase and prints one secret line. On the server run this and paste the line:
+
+    docker compose run --rm hc4-unlock add-device
+    docker compose restart
+
+Reboot the HC4 and approve the message.
+
+## Messages from the HC4
+
+Besides the question, you get a message when:
+
+- the disk is unlocked and the system starts, after your approval or over SSH or the console
+- you approved, but unlocking failed
+- the HC4 is about to power off, because of Deny or no answer
+
+The start message means that the root file system is mounted. It does not say whether all services started. If the server does not answer, the HC4 tries for at most about 25 seconds and then starts normally.
+
+## Encrypted data disks
+
+One approval opens everything: the keys of the data disks are on the encrypted root disk, so they can only be used after it is unlocked. A stolen data disk stays locked. Do these steps after your own passphrase for the root disk is set and OpenMediaVault runs.
+
+1. Install the plugin `openmediavault-luksencryption` (from omv-extras).
+2. In **Storage > Encryption**, create an encrypted device on each data disk. **This erases the disk. Copy your data somewhere else first.** Choose a strong passphrase. Both disks can have the same one. Keep it somewhere safe, because you need it if the SD card fails.
+3. Unlock both devices, then create and mount the file systems in **Storage > File Systems**.
+4. Turn on auto-unlock for each device, with the **key file** method.
+5. Download a header backup of each device and keep it off the HC4. A damaged header makes the data unreadable.
+6. As root, in the `hc4` folder, make OpenMediaVault wait for the disks:
+
+       ./data-disks.sh install
+
+7. Reboot, approve, and check with `hc4-data-disks status`.
+
+At each start Samba, NFS, rsync, Docker and the OpenMediaVault engine wait up to 2 minutes until the disks are unlocked and mounted. You get a message either way. If a disk is missing, file sharing and Docker stay off, so nothing is written to the SD card by mistake. The web interface and SSH still work. Then:
+
+- `hc4-data-disks retry` after you fixed the problem
+- `hc4-data-disks start-anyway` to start with the disks that work, until the next reboot
+
+`./data-disks.sh remove` undoes the waiting. It does not change the disks.
+
+## Power off on Deny
+
+By default, Deny only stops the request, and the HC4 keeps waiting for SSH or the console. To power it off instead, set this in `data/config.ini` on the server and run `docker compose restart`:
+
+    deny_poweroff = yes
+
+The button then says **Deny and power off**. To start the HC4 again you need physical access: press its power button or reconnect the power. If the disk was already unlocked another way, the HC4 stays on.
+
+With this option on, the HC4 also powers off when nobody answers within 10 minutes. Change the time in minutes, or use `0` to keep it waiting:
+
+    poweroff_timeout = 10
+
+The time starts when the message has been sent, so a failed internet connection or server alone does not power it off. SSH unlock must also be finished within this time. **After a power cut the HC4 starts, asks, and stays off if you miss the message.**
+
+## Updates
+
+Package and kernel updates on the HC4 rebuild the initramfs, and the unlock client is added again automatically. The LUKS keys do not change.
+
+These need action:
+
+- **New image on the SD card:** run `install.sh` again.
+- **New server address:** run `./install.sh remove`, then install with the new address.
+- **Do not remove** `curl`, `dropbear-initramfs` or `cryptsetup-initramfs`.
+
+After a kernel or Debian version update, check before you reboot (as root):
+
+    for f in /boot/initrd.img-*; do echo "$f"; lsinitramfs "$f" | grep -E 'bin/(curl|hc4-unlock|dropbear|cryptroot-unlock)$|etc/hc4-unlock/config$'; done
+    ls -l /boot/uInitrd
+
+The newest kernel must list all five files, and `uInitrd` must point to the same version. If not, run `update-initramfs -u -k all` and check again.
+
+SSH unlock uses the same initramfs. Before a Debian version upgrade, make a backup and have a serial or HDMI console ready.
+
+To update the server, run this in the `server` folder. The settings in `data` are kept:
+
+    docker compose build --pull && docker compose up -d
+
+## Remove or revoke
+
+- HC4: `./install.sh remove`
+- Server: `docker compose run --rm hc4-unlock remove-device hc4`, then `docker compose restart`
+
+## If no message arrives
+
+Unlock over SSH, then look at `dmesg | grep hc4-unlock` on the HC4 and `docker compose logs` on the server.
+
+## Clock
+
+The time zone you chose is on the encrypted disk and is used after unlocking. HTTPS needs only the right time, not the zone. If the board's clock is wrong before unlocking, the client takes the time from your server.
+
+## Tests
+
+    python3 remote-unlock/tests/test_remote_unlock.py

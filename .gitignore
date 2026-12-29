@@ -5,3 +5,7 @@
 id_*
 *.log
 *.pub
+# Tokens and key halves of the unlock server
+remote-unlock/server/data/
+.env
+__pycache__/
