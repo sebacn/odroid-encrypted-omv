@@ -31,6 +31,8 @@ EVENTS = {
     "unlocked-approved": "✅ {}: disk unlocked after your approval, the system is starting.",
     "unlocked-other": "✅ {}: disk unlocked over SSH or on the console, the system is starting.",
     "failed": "❌ {}: approved, but unlocking the disk failed. Use SSH or the console.",
+    "data-ok": "💾 {}: data disks unlocked and mounted.",
+    "data-failed": "❌ {}: a data disk is missing or locked. File sharing was not started.",
     "poweroff-denied": "🔌 {}: denied, powering off now.",
     "poweroff-timeout": "🔌 {}: no answer, powering off now.",
 }

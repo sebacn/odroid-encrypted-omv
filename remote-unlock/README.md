@@ -59,6 +59,28 @@ Besides the question, you get a message when:
 
 The start message means that the root file system is mounted. It does not say whether all services started. If the server does not answer, the HC4 tries for at most about 25 seconds and then starts normally.
 
+## Encrypted data disks
+
+One approval opens everything: the keys of the data disks are on the encrypted root disk, so they can only be used after it is unlocked. A stolen data disk stays locked. Do these steps after your own passphrase for the root disk is set and OpenMediaVault runs.
+
+1. Install the plugin `openmediavault-luksencryption` (from omv-extras).
+2. In **Storage > Encryption**, create an encrypted device on each data disk. **This erases the disk. Copy your data somewhere else first.** Choose a strong passphrase. Both disks can have the same one. Keep it somewhere safe, because you need it if the SD card fails.
+3. Unlock both devices, then create and mount the file systems in **Storage > File Systems**.
+4. Turn on auto-unlock for each device, with the **key file** method.
+5. Download a header backup of each device and keep it off the HC4. A damaged header makes the data unreadable.
+6. As root, in the `hc4` folder, make OpenMediaVault wait for the disks:
+
+       ./data-disks.sh install
+
+7. Reboot, approve, and check with `hc4-data-disks status`.
+
+At each start Samba, NFS, rsync, Docker and the OpenMediaVault engine wait up to 2 minutes until the disks are unlocked and mounted. You get a message either way. If a disk is missing, file sharing and Docker stay off, so nothing is written to the SD card by mistake. The web interface and SSH still work. Then:
+
+- `hc4-data-disks retry` after you fixed the problem
+- `hc4-data-disks start-anyway` to start with the disks that work, until the next reboot
+
+`./data-disks.sh remove` undoes the waiting. It does not change the disks.
+
 ## Power off on Deny
 
 By default, Deny only stops the request, and the HC4 keeps waiting for SSH or the console. To power it off instead, set this in `data/config.ini` on the server and run `docker compose restart`:

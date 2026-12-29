@@ -169,6 +169,87 @@ class ServerTest(Base):
         self.assertEqual(self.http("/viber", "POST", body=b"x" * 70000)[0], 413)
 
 
+class DataDisksTest(unittest.TestCase):
+    """data-disks.sh with fake system commands. No real disk is touched."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        for name in ("bin", "mapper", "mounted"):
+            (self.dir / name).mkdir()
+        (self.dir / "crypttab").write_text(
+            "# comment\narmbian-root UUID=r none luks,initramfs\n"
+            "luks-a\tUUID=a\t/etc/luks-keys/a\tluks,nofail\n"
+            "luks-b\tUUID=b\t/etc/luks-keys/b\tluks,nofail\n")
+        (self.dir / "fstab").write_text(
+            "UUID=r / btrfs defaults 0 1\nUUID=a /srv/disk\\040a ext4 nofail 0 2\n"
+            "UUID=b /srv/b ext4 nofail 0 2\nUUID=usb /srv/usb ext4 nofail 0 2\n")
+        for name, text in (
+                ("findfs", f'[ "$1" = UUID=usb ] && echo /dev/sdz1 || echo "{self.dir}/mapper/x"'),
+                ("mountpoint", f'[ -e "{self.dir}/mounted/${{2##*/}}" ]'),
+                ("udevadm", ":"), ("systemctl", f'echo "$*" >> "{self.dir}/systemctl"')):
+            (self.dir / "bin" / name).write_text(f"#!/bin/sh\n{text}\n")
+            (self.dir / "bin" / name).chmod(0o755)
+
+    def start(self, cmd="wait", timeout="1"):
+        return subprocess.Popen(
+            [ROOT / "hc4/data-disks.sh", cmd], text=True, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, env={
+                "PATH": f"{self.dir}/bin:{os.environ['PATH']}", "TIMEOUT": timeout,
+                "CRYPTTAB": str(self.dir / "crypttab"), "FSTAB": str(self.dir / "fstab"),
+                "MAPPER": str(self.dir / "mapper"), "SKIP": str(self.dir / "skip")})
+
+    def run_it(self, **kwargs):
+        proc = self.start(**kwargs)
+        return proc.communicate(timeout=20)[0], proc.returncode
+
+    def unlock(self, *names):
+        for name in names:
+            (self.dir / "mapper" / f"luks-{name}").touch()
+
+    def reported(self):
+        return (self.dir / "systemctl").read_text()
+
+    def test_waits_for_both_disks_and_mounts(self):
+        proc = self.start(timeout="15")
+        self.unlock("a")
+        time.sleep(1.2)
+        self.assertIsNone(proc.poll())
+        self.unlock("b")
+        time.sleep(1.2)
+        self.assertIsNone(proc.poll())      # open, but not mounted
+        for name in ("disk a", "b"):
+            (self.dir / "mounted" / name).touch()
+        out = proc.communicate(timeout=10)[0]
+        self.assertEqual((proc.returncode, out), (0, "Data disks are ready.\n"))
+        self.assertIn("report@ok", self.reported())
+
+    def test_missing_disk_fails(self):
+        self.unlock("a")
+        out, code = self.run_it()
+        self.assertEqual(code, 1)
+        self.assertIn("locked: luks-b", out)
+        self.assertNotIn("armbian-root", out)
+        self.assertIn("report@failed", self.reported())
+
+    def test_unmounted_disk_fails(self):
+        self.unlock("a", "b")
+        (self.dir / "mounted/b").touch()
+        out, code = self.run_it()
+        self.assertEqual(code, 1)
+        self.assertIn("not mounted: /srv/disk a", out)
+        self.assertNotIn("usb", out)
+
+    def test_no_data_disks_does_not_wait(self):
+        (self.dir / "crypttab").write_text("armbian-root UUID=r none luks,initramfs\n")
+        self.assertEqual(self.run_it(), ("No encrypted data disks.\n", 0))
+
+    def test_start_anyway(self):
+        (self.dir / "skip").touch()
+        self.assertEqual(self.run_it()[1], 0)
+
+
 class LimitTest(unittest.TestCase):
     def test_times(self):
         now = [0]
