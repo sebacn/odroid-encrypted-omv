@@ -5,6 +5,7 @@ Builds an Armbian (Debian 13) image for the Odroid HC4 with a LUKS2-encrypted Bt
 ## Files
 
 - `build-hc4-image.sh`: checks the host, then runs Armbian's `compile.sh`. The Armbian checkout is in `/opt/armbian-build`.
+- `build-hc2-image.sh`, `hc2/`: the 32-bit Odroid HC2, kept separate so that changes there cannot affect the HC4. `hc2/install-omv8.sh` builds the two packages OpenMediaVault 8 lacks for 32-bit. When OpenMediaVault raises its Salt version, update the versions at the top of that script.
 - `remote-unlock/`: unlock approval by Telegram or Viber. `server/` runs in Docker, `hc4/` on the board. Data disks: OpenMediaVault's LUKS plugin unlocks them, `data-disks.sh` makes the services wait. Run its tests after changes.
 
 ## Building
@@ -19,6 +20,7 @@ Builds an Armbian (Debian 13) image for the Odroid HC4 with a LUKS2-encrypted Bt
 - The image builds in WSL2 (about 35 minutes with 24 cores), boots on a real HC4 and unlocks over SSH.
 - `ERROR: Failed to update binfmts` for other architectures is harmless if `arch-test arm64` says `ok`.
 - Armbian writes the passphrase to its log, so the script uses a temporary one that is changed on the board.
+- HC2: no full image built and nothing started on a real board yet. OpenMediaVault 8 with our two packages ran in an emulated 32-bit machine (QEMU).
 
 ## Rules
 

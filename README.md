@@ -4,6 +4,8 @@ Builds a Debian 13 image for the Odroid HC4 with an encrypted Btrfs root (LUKS2)
 
 **Status:** built on WSL2, booted and unlocked over SSH on a real HC4. OpenMediaVault is not tested yet.
 
+**Odroid HC2?** It has its own script and guide: [hc2/README.md](hc2/README.md). Everything below is for the HC4.
+
 **Never commit an image, a private key or a passphrase.** An image contains the disk's encryption key.
 
 ## Build
