@@ -1,0 +1,83 @@
+#!/bin/bash
+# Build a Debian 13 image for the Odroid HC2 (also HC1 and XU4) with an encrypted Btrfs root (LUKS2)
+# and SSH unlock at boot. Uses Armbian's official build system.
+#
+# Run as root on an x86_64 or arm64 PC or VM with Debian 13 or Ubuntu 24.04/26.04,
+# about 50 GB free disk space and 8 GB RAM. Windows: WSL2 with Ubuntu 24.04 works
+# the same way. Not in WSL1, Docker or LXC.
+#
+# The HC4 has its own script, build-hc4-image.sh. Both can use the same Armbian checkout.
+#
+# Usage: ./build-hc2-image.sh ~/.ssh/id_ed25519.pub
+set -euo pipefail
+
+PUBKEY="${1:?Give your SSH public key file, for example ~/.ssh/id_ed25519.pub}"
+WORK="${WORK:-/opt/armbian-build}"
+ARMBIAN_BRANCH="${ARMBIAN_BRANCH:-v26.11}"      # Armbian's stable release branch
+PORT="${PORT:-2022}"                            # SSH port for unlocking at boot
+
+[[ $EUID -eq 0 ]] || { echo "Run as root." >&2; exit 1; }
+[[ "$(realpath -m "$WORK")" != /mnt/[a-z]/* ]] || {
+  echo "Build inside Linux, for example /opt, not on a Windows drive." >&2; exit 1; }
+
+# Tools this script needs itself
+need=()
+command -v git >/dev/null || need+=(git)
+command -v ssh-keygen >/dev/null || need+=(openssh-client)
+command -v modprobe >/dev/null || need+=(kmod)
+command -v qemu-arm-static >/dev/null || need+=(qemu-user-static)
+if (( ${#need[@]} )); then apt-get update; apt-get install -y "${need[@]}"; fi
+
+ssh-keygen -l -f "$PUBKEY" >/dev/null || { echo "Not an SSH public key: $PUBKEY" >&2; exit 1; }
+if grep -q 'PRIVATE KEY' "$PUBKEY"; then echo "That is a private key. Use the .pub file." >&2; exit 1; fi
+PUBKEY=$(realpath "$PUBKEY")
+
+# The build must be able to open encrypted Btrfs disks
+if [[ -z "${SKIP_DM_CHECK:-}" ]]; then
+  for m in dm_crypt btrfs; do
+    modprobe "$m" || { echo "This kernel has no $m. In WSL, run 'wsl --update' in PowerShell." >&2; exit 1; }
+  done
+fi
+
+# The build runs ARM programs. WSL may not register the emulator, so do it here.
+bf=/proc/sys/fs/binfmt_misc
+if [[ $(uname -m) != aarch64 && ! -e $bf/qemu-arm ]]; then
+  [[ -e $bf/register ]] || mount -t binfmt_misc binfmt_misc $bf
+  cat /usr/lib/binfmt.d/qemu-arm.conf > $bf/register
+fi
+
+[[ -d "$WORK/.git" ]] || git clone --depth 1 --branch "$ARMBIAN_BRANCH" https://github.com/armbian/build "$WORK"
+cd "$WORK"
+mkdir -p userpatches
+install -m 600 "$PUBKEY" userpatches/dropbear_authorized_keys
+
+# The HC2's boot script loads this image at 0x42000000 and the device tree at 0x44000000.
+# A larger one would be overwritten and the board would not start.
+mkdir -p userpatches/extensions
+cat > userpatches/extensions/hc2-initrd-size.sh <<'EOF'
+function pre_umount_final_image__hc2_initrd_size() {
+	declare -i size
+	size=$(stat -L -c %s "${MOUNT}/boot/uInitrd")
+	display_alert "Startup image" "$((size / 1048576)) MB of at most 32 MB" "info"
+	((size <= 30 * 1048576)) || exit_with_error "Startup image too large for the HC2" "$((size / 1048576)) MB"
+}
+EOF
+
+# A temporary passphrase: Armbian may write its settings to the build log.
+# You replace it with your own on the HC2 after the first boot.
+TEMP_PASS="${TEMP_PASS:-change-me-now}"
+
+# Adiantum: a cipher for processors without AES instructions, like this one
+./compile.sh build \
+  PREFER_DOCKER=no \
+  BOARD=odroidxu4 BRANCH=current RELEASE=trixie \
+  BUILD_MINIMAL=yes BUILD_DESKTOP=no KERNEL_CONFIGURE=no \
+  ROOTFS_TYPE=btrfs BTRFS_COMPRESSION=zstd BOOTSIZE=512 \
+  CRYPTROOT_ENABLE=yes CRYPTROOT_PASSPHRASE="$TEMP_PASS" \
+  CRYPTROOT_SSH_UNLOCK=yes CRYPTROOT_SSH_UNLOCK_PORT="$PORT" \
+  CRYPTROOT_CIPHER=xchacha12,aes-adiantum-plain64 CRYPTROOT_KEY_SIZE=256 \
+  ENABLE_EXTENSIONS=hc2-initrd-size
+
+echo
+echo "Image: $(find "$WORK/output/images" -iname "*odroidxu4*.img*" ! -name "*.sha" ! -name "*.txt" -printf "%T@ %p\n" | sort -rn | head -1 | cut -d" " -f2-)"
+echo "Temporary disk passphrase: $TEMP_PASS   (change it on the HC2)"
