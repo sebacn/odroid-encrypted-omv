@@ -11,7 +11,7 @@
 # Your own passphrase and SSH unlock are not changed.
 set -euo pipefail
 
-RAW="${RAW:-https://raw.githubusercontent.com/sebacn/odroid-hc4-encrypted-omv/${REF:-main}/remote-unlock/hc4}"
+RAW="${RAW:-https://raw.githubusercontent.com/sebacn/odroid-encrypted-omv/${REF:-main}/remote-unlock/hc4}"
 SLOT=7                       # LUKS key slot used only for this
 CONF=/etc/hc4-unlock
 LIB=/usr/local/lib/hc4-unlock

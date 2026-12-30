@@ -6,7 +6,7 @@
 # Safe to repeat: your settings and devices in DIR/data are kept.
 set -euo pipefail
 
-RAW="${RAW:-https://raw.githubusercontent.com/sebacn/odroid-hc4-encrypted-omv/${REF:-main}/remote-unlock/server}"
+RAW="${RAW:-https://raw.githubusercontent.com/sebacn/odroid-encrypted-omv/${REF:-main}/remote-unlock/server}"
 DIR="${DIR:-/opt/hc4-unlock}"
 FILES=(hc4_unlock_server.py Dockerfile compose.yml .dockerignore config.ini.example nginx-location.conf)
 
