@@ -39,7 +39,7 @@ control() {  # name, version, depends, provides, description
 Package: $1
 Version: $2
 Architecture: armhf
-Maintainer: odroid-hc4-encrypted-omv (unofficial)
+Maintainer: odroid-encrypted-omv (unofficial)
 Depends: $3
 ${4:+Provides: $4
 }Section: admin

@@ -10,7 +10,7 @@
 #   curl -fsSL <address of this file> | bash -s -- install
 set -euo pipefail
 
-RAW="${RAW:-https://raw.githubusercontent.com/sebacn/odroid-hc4-encrypted-omv/${REF:-main}/remote-unlock/hc4}"
+RAW="${RAW:-https://raw.githubusercontent.com/sebacn/odroid-encrypted-omv/${REF:-main}/remote-unlock/hc4}"
 
 CRYPTTAB="${CRYPTTAB:-/etc/crypttab}"
 FSTAB="${FSTAB:-/etc/fstab}"

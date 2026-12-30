@@ -17,7 +17,7 @@ The same idea as for the HC4: an encrypted Btrfs root that you unlock over SSH a
 
 On the same PC or WSL2 system as for the HC4. Both can share `/opt/armbian-build`, but don't build them at the same time.
 
-    curl -fsSLO https://raw.githubusercontent.com/sebacn/odroid-hc4-encrypted-omv/main/build-hc2-image.sh
+    curl -fsSLO https://raw.githubusercontent.com/sebacn/odroid-encrypted-omv/main/build-hc2-image.sh
     sudo bash build-hc2-image.sh ~/.ssh/id_ed25519.pub 2>&1 | tee build-hc2.log
 
 ## First boot
@@ -37,7 +37,7 @@ On the same PC or WSL2 system as for the HC4. Both can share `/opt/armbian-build
 5. If `df -h /` still shows a small root: `btrfs filesystem resize max /`
 6. Install OpenMediaVault 8, as root. Not with `armbian-config`, which cannot do this on 32-bit:
 
-       curl -fsSL https://raw.githubusercontent.com/sebacn/odroid-hc4-encrypted-omv/main/hc2/install-omv8.sh | bash
+       curl -fsSL https://raw.githubusercontent.com/sebacn/odroid-encrypted-omv/main/hc2/install-omv8.sh | bash
 
 7. Reboot, open `http://HC2_IP`, log in as `admin` / `openmediavault` and change the password.
 8. Once it works, delete every copy of the image. It contains the disk's encryption key.

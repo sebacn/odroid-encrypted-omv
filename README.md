@@ -1,4 +1,4 @@
-# odroid-hc4-encrypted-omv
+# odroid-encrypted-omv
 
 Builds a Debian 13 image for the Odroid HC4 with an encrypted Btrfs root (LUKS2) that you unlock over SSH at boot. OpenMediaVault 8 is installed on top. It uses Armbian's official build system.
 
@@ -12,7 +12,7 @@ Builds a Debian 13 image for the Odroid HC4 with an encrypted Btrfs root (LUKS2)
 
 You need Ubuntu 24.04 on a PC, in a full VM or in WSL2, with 8 GB RAM and about 50 GB free. In WSL, keep the files inside Linux (`~`), not under `/mnt/c`.
 
-    curl -fsSLO https://raw.githubusercontent.com/sebacn/odroid-hc4-encrypted-omv/main/build-hc4-image.sh
+    curl -fsSLO https://raw.githubusercontent.com/sebacn/odroid-encrypted-omv/main/build-hc4-image.sh
     sudo bash build-hc4-image.sh ~/.ssh/id_ed25519.pub 2>&1 | tee build.log
 
 The image ends up in `/opt/armbian-build/output/images`. Settings you can change with environment variables: `WORK`, `ARMBIAN_BRANCH` (default `v26.11`) and `PORT` (default `2022`). Put them after `sudo`: `sudo PORT=2222 bash build-hc4-image.sh ...`
@@ -98,12 +98,12 @@ To set it up:
 
 1. On the Ubuntu server, with the Docker network of your nginx container:
 
-       curl -fsSL https://raw.githubusercontent.com/sebacn/odroid-hc4-encrypted-omv/main/remote-unlock/server/install.sh | sudo bash -s -- your_nginx_network
+       curl -fsSL https://raw.githubusercontent.com/sebacn/odroid-encrypted-omv/main/remote-unlock/server/install.sh | sudo bash -s -- your_nginx_network
 
 2. Add the bot token, start the service and add it to nginx, as the script and the guide say.
 3. On the HC4, as root:
 
-       curl -fsSL https://raw.githubusercontent.com/sebacn/odroid-hc4-encrypted-omv/main/remote-unlock/hc4/install.sh | bash -s -- https://your.domain
+       curl -fsSL https://raw.githubusercontent.com/sebacn/odroid-encrypted-omv/main/remote-unlock/hc4/install.sh | bash -s -- https://your.domain
 
 4. On the server, in `/opt/hc4-unlock`, paste the line the HC4 printed:
 
@@ -116,7 +116,7 @@ To set it up:
 
 OpenMediaVault's LUKS plugin encrypts the disks and unlocks them after the root disk. **Creating an encrypted device erases the disk.** Follow [these steps](remote-unlock/README.md#encrypted-data-disks), then make OpenMediaVault wait for the disks. On the HC4, as root:
 
-    curl -fsSL https://raw.githubusercontent.com/sebacn/odroid-hc4-encrypted-omv/main/remote-unlock/hc4/data-disks.sh | bash -s -- install
+    curl -fsSL https://raw.githubusercontent.com/sebacn/odroid-encrypted-omv/main/remote-unlock/hc4/data-disks.sh | bash -s -- install
 
 ## License
 
