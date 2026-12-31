@@ -7,7 +7,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - run: shellcheck *.sh hc2/*.sh remote-unlock/hc4/* remote-unlock/server/*.sh
+      - run: shellcheck *.sh hc2/*.sh wsl2/setup.sh wsl2/hc-build remote-unlock/hc4/* remote-unlock/server/*.sh
   remote-unlock:
     runs-on: ubuntu-latest
     steps:
