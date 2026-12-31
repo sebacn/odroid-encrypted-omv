@@ -1,0 +1,65 @@
+#!/bin/bash
+# Build the HC4 or HC2 image and collect the image and all logs in one folder.
+#   hc-build hc4 | hc-build hc2
+# Settings are in /etc/hc-build.conf: REPO, KEY (public key for the board), OUT and,
+# optionally, OUT_IS_MOUNT=yes to stop when OUT is not mounted.
+set -euo pipefail
+
+case "${1:-}" in
+  hc4) pattern='*odroidhc4*.img' ;;
+  hc2) pattern='*odroidxu4*.img' ;;      # the HC2 uses Armbian's XU4 image
+  *) echo "Usage: hc-build hc4|hc2" >&2; exit 2 ;;
+esac
+board=$1
+[[ $EUID -eq 0 ]] || { echo "Run it with sudo: sudo hc-build $board" >&2; exit 1; }
+
+# shellcheck source=/dev/null
+. "${CONF:-/etc/hc-build.conf}"
+export WORK="${WORK:-/opt/armbian-build}"
+
+[[ -f "$KEY" ]] || { echo "No public key: $KEY" >&2; exit 1; }
+[[ "${OUT_IS_MOUNT:-no}" != yes ]] || mountpoint -q "$OUT" || { echo "$OUT is not mounted." >&2; exit 1; }
+exec 9> /run/hc-build.lock
+flock -n 9 || { echo "Another build is running." >&2; exit 1; }
+
+dir="$OUT/$board-$(date +%Y%m%d-%H%M%S)"
+mkdir "$dir"
+log="$dir/build.log"
+marker=$(mktemp); trap 'rm -f "$marker"' EXIT
+start=$SECONDS
+echo "Building $board. Log: $log"
+
+rc=0
+bash "$REPO/build-$board-image.sh" "$KEY" 2>&1 | tee "$log" || rc=$?
+
+# Armbian's own detailed logs of this run
+mkdir "$dir/armbian-logs"
+find "$WORK/output/logs" -type f -newer "$marker" -exec cp {} "$dir/armbian-logs/" \; 2>/dev/null || true
+
+result=FAILED image=
+if (( rc == 0 )); then
+  image=$(find "$WORK/output/images" -iname "$pattern" -newer "$marker" -printf '%T@ %p\n' | sort -rn | head -1 | cut -d' ' -f2-)
+  if [[ -n "$image" ]]; then
+    echo "Copying the image ..."
+    cp "$image" "$dir/"
+    [[ ! -f "$image.txt" ]] || cp "$image.txt" "$dir/"
+    if cmp "$image" "$dir/${image##*/}"; then
+      (cd "$dir" && sha256sum "${image##*/}" > SHA256SUMS)
+      result=OK
+    fi
+  else
+    echo "The build ended without a new image." >&2
+  fi
+fi
+
+{
+  echo "Result:     $result (exit code $rc)"
+  echo "Board:      $board"
+  echo "Finished:   $(date '+%F %T'), after $(( (SECONDS - start) / 60 )) minutes"
+  echo "Repository: $(git -C "$REPO" log -1 --format='%h %s' 2>/dev/null || echo unknown)"
+  echo "Armbian:    $(git -C "$WORK" log -1 --format=%h 2>/dev/null || echo unknown)"
+  echo "Image:      ${image##*/}"
+  [[ $result != OK ]] || echo "SHA-256:    $(cut -d' ' -f1 "$dir/SHA256SUMS")"
+} | tee "$dir/summary.txt"
+echo "Everything is in $dir"
+[[ $result == OK ]]

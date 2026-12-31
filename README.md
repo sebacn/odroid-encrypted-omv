@@ -10,7 +10,7 @@ Builds a Debian 13 image for the Odroid HC4 with an encrypted Btrfs root (LUKS2)
 
 ## Build
 
-You need Ubuntu 24.04 on a PC, in a full VM or in WSL2, with 8 GB RAM and about 50 GB free. In WSL, keep the files inside Linux (`~`), not under `/mnt/c`.
+You need Ubuntu 24.04 on a PC, in a full VM or in WSL2, with 8 GB RAM and about 50 GB free. In WSL, keep the files inside Linux (`~`), not under `/mnt/c`. To keep the build away from your Windows files, use a [restricted WSL2 system](wsl2/README.md).
 
     curl -fsSLO https://raw.githubusercontent.com/sebacn/odroid-hc-encrypted-omv/main/build-hc4-image.sh
     sudo bash build-hc4-image.sh ~/.ssh/id_ed25519.pub 2>&1 | tee build.log
