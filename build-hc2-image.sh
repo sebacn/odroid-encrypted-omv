@@ -67,7 +67,15 @@ EOF
 # You replace it with your own on the HC2 after the first boot.
 TEMP_PASS="${TEMP_PASS:-change-me-now}"
 
-# Adiantum: a cipher for processors without AES instructions, like this one
+# Adiantum is the faster cipher on processors without AES instructions, like this one.
+# The kernel of the build PC must support it too, and the one in WSL2 does not.
+if modprobe -q adiantum; then
+  cipher=xchacha12,aes-adiantum-plain64 key_size=256
+else
+  cipher=aes-xts-plain64 key_size=512
+  echo "This kernel has no Adiantum. Using AES: just as secure, but slower on the HC2."
+fi
+
 ./compile.sh build \
   PREFER_DOCKER=no \
   BOARD=odroidxu4 BRANCH=current RELEASE=trixie \
@@ -75,7 +83,7 @@ TEMP_PASS="${TEMP_PASS:-change-me-now}"
   ROOTFS_TYPE=btrfs BTRFS_COMPRESSION=zstd BOOTSIZE=512 \
   CRYPTROOT_ENABLE=yes CRYPTROOT_PASSPHRASE="$TEMP_PASS" \
   CRYPTROOT_SSH_UNLOCK=yes CRYPTROOT_SSH_UNLOCK_PORT="$PORT" \
-  CRYPTROOT_CIPHER=xchacha12,aes-adiantum-plain64 CRYPTROOT_KEY_SIZE=256 \
+  CRYPTROOT_CIPHER="$cipher" CRYPTROOT_KEY_SIZE="$key_size" \
   ENABLE_EXTENSIONS=hc2-initrd-size
 
 echo
