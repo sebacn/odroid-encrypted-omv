@@ -23,7 +23,7 @@ The scripts run straight from GitHub as root. To read one first, open its addres
 
 2. Install the service in `/opt/hc4-unlock`, with that network name at the end:
 
-       curl -fsSL https://raw.githubusercontent.com/sebacn/odroid-encrypted-omv/main/remote-unlock/server/install.sh | sudo bash -s -- your_nginx_network
+       curl -fsSL https://raw.githubusercontent.com/sebacn/odroid-hc-encrypted-omv/main/remote-unlock/server/install.sh | sudo bash -s -- your_nginx_network
 
 3. Choose the apps and add the bot token (see below), then start it:
 
@@ -52,7 +52,7 @@ First set your own disk passphrase and test it with a reboot.
 
 1. On the HC4, as root:
 
-       curl -fsSL https://raw.githubusercontent.com/sebacn/odroid-encrypted-omv/main/remote-unlock/hc4/install.sh | bash -s -- https://your.domain
+       curl -fsSL https://raw.githubusercontent.com/sebacn/odroid-hc-encrypted-omv/main/remote-unlock/hc4/install.sh | bash -s -- https://your.domain
 
    It asks for your disk passphrase and prints one secret line.
 
@@ -84,7 +84,7 @@ One approval opens everything: the keys of the data disks are on the encrypted r
 5. Download a header backup of each device and keep it off the HC4. A damaged header makes the data unreadable.
 6. As root on the HC4, make OpenMediaVault wait for the disks:
 
-       curl -fsSL https://raw.githubusercontent.com/sebacn/odroid-encrypted-omv/main/remote-unlock/hc4/data-disks.sh | bash -s -- install
+       curl -fsSL https://raw.githubusercontent.com/sebacn/odroid-hc-encrypted-omv/main/remote-unlock/hc4/data-disks.sh | bash -s -- install
 
 7. Reboot, approve, and check with `hc4-data-disks status`.
 
@@ -120,7 +120,7 @@ Keep this order, so the HC4 is never locked out:
 1. In Cloudflare: **Zero Trust > Access controls > Service credentials > Service Tokens**, create a token. Copy the Client ID and the Client Secret. The secret is shown only once.
 2. On the HC4, as root, enter both values:
 
-       curl -fsSL https://raw.githubusercontent.com/sebacn/odroid-encrypted-omv/main/remote-unlock/hc4/install.sh | bash -s -- access
+       curl -fsSL https://raw.githubusercontent.com/sebacn/odroid-hc-encrypted-omv/main/remote-unlock/hc4/install.sh | bash -s -- access
 
 3. In Cloudflare, create a self-hosted Access application with exactly these two paths and a policy with the action **Service Auth** that includes your token:
 
@@ -130,7 +130,7 @@ Keep this order, so the HC4 is never locked out:
    Leave out `/hc4-unlock/viber`, because Viber cannot send the token and its messages are checked by signature. Leave out `/hc4-unlock/time` too: the HC4 needs it to set its clock, before it can log in safely.
 4. On the HC4, check that the login still works. This sends no message:
 
-       curl -fsSL https://raw.githubusercontent.com/sebacn/odroid-encrypted-omv/main/remote-unlock/hc4/install.sh | bash -s -- check
+       curl -fsSL https://raw.githubusercontent.com/sebacn/odroid-hc-encrypted-omv/main/remote-unlock/hc4/install.sh | bash -s -- check
 
 5. On any other computer, check that strangers are blocked. This must print the Cloudflare page or an error from Cloudflare, not an empty answer:
 
@@ -160,15 +160,15 @@ SSH unlock uses the same initramfs. Before a Debian version upgrade, make a back
 To get a new version of these scripts, update the server first, then the HC4. Settings and keys are kept:
 
     # server
-    curl -fsSL https://raw.githubusercontent.com/sebacn/odroid-encrypted-omv/main/remote-unlock/server/install.sh | sudo bash
+    curl -fsSL https://raw.githubusercontent.com/sebacn/odroid-hc-encrypted-omv/main/remote-unlock/server/install.sh | sudo bash
 
     # HC4, as root
-    curl -fsSL https://raw.githubusercontent.com/sebacn/odroid-encrypted-omv/main/remote-unlock/hc4/install.sh | bash -s -- update
-    curl -fsSL https://raw.githubusercontent.com/sebacn/odroid-encrypted-omv/main/remote-unlock/hc4/data-disks.sh | bash -s -- install    # only if you use it
+    curl -fsSL https://raw.githubusercontent.com/sebacn/odroid-hc-encrypted-omv/main/remote-unlock/hc4/install.sh | bash -s -- update
+    curl -fsSL https://raw.githubusercontent.com/sebacn/odroid-hc-encrypted-omv/main/remote-unlock/hc4/data-disks.sh | bash -s -- install    # only if you use it
 
 ## Remove or revoke
 
-- HC4: `curl -fsSL https://raw.githubusercontent.com/sebacn/odroid-encrypted-omv/main/remote-unlock/hc4/install.sh | bash -s -- remove`
+- HC4: `curl -fsSL https://raw.githubusercontent.com/sebacn/odroid-hc-encrypted-omv/main/remote-unlock/hc4/install.sh | bash -s -- remove`
 - Server: `docker compose run --rm hc4-unlock remove-device hc4`, then `docker compose restart`
 
 ## If no message arrives
