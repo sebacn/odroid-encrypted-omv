@@ -2,7 +2,7 @@
 
 Builds a Debian 13 image for the Odroid HC4 with an encrypted Btrfs root (LUKS2) that you unlock over SSH at boot. OpenMediaVault 8 is installed on top. It uses Armbian's official build system.
 
-**Status:** built on WSL2, booted and unlocked over SSH on a real HC4. OpenMediaVault is not tested yet.
+**Status:** built on WSL2, booted and unlocked over SSH on a real HC4. OpenMediaVault 8.11 installs there. Data disks are not tested yet.
 
 **Odroid HC2?** It has its own script and guide: [hc2/README.md](hc2/README.md). Everything below is for the HC4.
 
@@ -46,7 +46,12 @@ Check that each step works before the next one.
        reboot
 
 6. If `df -h /` still shows a small root: `btrfs filesystem resize max /`
-7. Install OpenMediaVault: `armbian-config --cmd OMV001`
+7. Install OpenMediaVault, as root. The first command corrects an address in Armbian's installer: the old one now redirects to unencrypted http, which apt refuses (`Redirection from https to 'http://...' is forbidden`):
+
+       sed -i 's|packages.openmediavault.org/public|packages.openmediavault.org|' /usr/lib/armbian-config/config.software.sh
+       armbian-config --cmd OMV001
+
+   Reboot, open `http://HC4_IP`, log in as `admin` / `openmediavault` and change the password.
 8. Once it works, delete every copy of the image.
 
 **Nothing on the serial console after `Starting kernel ...`?** That is normal: kernel messages are off and the passphrase prompt goes to HDMI. Try SSH first. To see everything on serial, set `verbosity=7` in `/boot/armbianEnv.txt` and add `extraargs=ignore_loglevel earlycon console=ttyAML0,115200`.
