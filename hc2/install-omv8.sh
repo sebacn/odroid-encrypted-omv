@@ -9,6 +9,10 @@
 #
 #   install-omv8.sh            install, or update the two packages built here
 #   install-omv8.sh packages   build and install only those two packages
+#
+# build-hc2-image.sh uses these two, so that the board has nothing to build:
+#   install-omv8.sh debs DIR   build the two packages and save them in DIR
+#   install-omv8.sh image DIR  install them from DIR and download OpenMediaVault
 set -euo pipefail
 
 SALT=3008.1                  # the version in OpenMediaVault's repository
@@ -19,9 +23,21 @@ PAM_COMMIT=bab7e8f764a7a93a495a32e1b35bff7058c01a86
 REV=1                        # raise after changing how the packages are built
 TREE=/opt/saltstack/salt     # OpenMediaVault expects Salt here
 KEYRING=/usr/share/keyrings/openmediavault-archive-keyring.gpg
+LIST=/etc/apt/sources.list.d/openmediavault-32bit.list
+MIRRORS=/etc/apt/mirrors/openmediavault.txt
+CACHE=/var/cache/omv8         # OpenMediaVault's packages, if the image has them
+SALT_VERSION="$OMV_SALT+armhf$REV"
+PAM_VERSION="$PAM-1+armhf$REV"
 work=
+new=                         # yes: OpenMediaVault was not installed at the start
 
 die() { echo "$*" >&2; exit 1; }
+# Packages are written to the card in many small, safe steps, and a slow card needs up to a
+# second for each. On a new system eatmydata skips the waiting, and main() saves everything at
+# the end. Not once OpenMediaVault is installed: a power cut must not damage a system in use.
+fast() {
+  if [[ $new == yes ]]; then eatmydata "$@"; else "$@"; fi
+}
 have() { [[ $(dpkg-query -W -f '${Status} ${Version}' "$1" 2>/dev/null) == "install ok installed $2" ]]; }
 
 # Python libraries that Salt and OpenMediaVault's Salt modules use, from Debian
@@ -31,8 +47,9 @@ LIBS=(python3 python3-cached-property python3-certifi python3-click python3-cron
   python3-msgpack python3-natsort python3-netaddr python3-openssl python3-packaging python3-psutil
   python3-pycryptodome python3-pyudev python3-requests python3-setproctitle python3-tornado
   python3-truststore python3-urllib3 python3-xxhash python3-yaml python3-zmq)
+BASE=(ca-certificates curl gnupg eatmydata)
 TOOLS=(python3-venv python3-pip python3-setuptools python3-wheel build-essential php8.4-dev
-  libpam0g-dev git ca-certificates curl gnupg)
+  libpam0g-dev git)           # only to build the two packages
 
 control() {  # name, version, depends, provides, description
   cat <<EOF
@@ -50,7 +67,7 @@ EOF
 }
 
 build_salt() {
-  local pkg="$work/salt" version="$OMV_SALT+armhf$REV" libs
+  local pkg="$work/salt" version="$SALT_VERSION" libs
   have openmediavault-salt "$version" && { echo "Salt is up to date."; return; }
   echo "Building Salt $SALT ..."
   echo "salt==$SALT --hash=sha256:$SALT_SHA256" > "$work/requirements.txt"
@@ -75,7 +92,7 @@ build_salt() {
 }
 
 build_pam() {
-  local pkg="$work/pam" src="$work/pam-src" version="$PAM-1+armhf$REV" api
+  local pkg="$work/pam" src="$work/pam-src" version="$PAM_VERSION" api
   have php-pam "$version" && { echo "The PHP module is up to date."; return; }
   echo "Building the PHP module for logins ..."
   git init -q "$src"
@@ -106,13 +123,34 @@ add_repository() {
   gpg --dearmor --yes --output "$KEYRING" "$work/key"
   mkdir -p /etc/apt/mirrors
   # OpenMediaVault replaces this file with its own version later
-  [[ -e /etc/apt/mirrors/openmediavault.txt ]] || printf '%s\tpriority:%s\n' \
+  [[ -e $MIRRORS ]] || printf '%s\tpriority:%s\n' \
     https://packages.openmediavault.org/ 1 https://packages.openmediavault.io/ 2 \
-    https://openmediavault.github.io/packages/ 3 > /etc/apt/mirrors/openmediavault.txt
+    https://openmediavault.github.io/packages/ 3 > "$MIRRORS"
   # There is no 32-bit index. The 64-bit one also lists the packages for all processors,
   # and apt installs only those here. A separate file, because OpenMediaVault writes its own.
-  echo "deb [arch=arm64 signed-by=$KEYRING] mirror+file:/etc/apt/mirrors/openmediavault.txt synchrony main" \
-    > /etc/apt/sources.list.d/openmediavault-32bit.list
+  echo "deb [arch=arm64 signed-by=$KEYRING] mirror+file:$MIRRORS synchrony main" > "$LIST"
+}
+
+# For the image build: everything that takes long on the board, but not OpenMediaVault
+# itself. Its setup needs the running board, and it creates a private SSH key.
+prepare_image() {
+  local tool
+  apt-get install -y --no-install-recommends "${BASE[@]}" php8.4-cli "$1"/*.deb
+  have openmediavault-salt "$SALT_VERSION" || die "Salt is not installed."
+  have php-pam "$PAM_VERSION" || die "The PHP module is not installed."
+  "$TREE/bin/salt-call" --version
+  php -m | grep -qx pam || die "PHP does not load its module for logins."
+
+  add_repository
+  apt-get update || true
+  mkdir -p "$CACHE/partial"
+  apt-get install -y --no-install-recommends --download-only -o Dir::Cache::archives="$CACHE" openmediavault
+  compgen -G "$CACHE/openmediavault_*.deb" > /dev/null || die "OpenMediaVault was not downloaded."
+  rm -f "$LIST" "$MIRRORS" "$KEYRING"      # the board adds them again
+
+  for tool in cc gcc g++ make; do
+    ! command -v "$tool" > /dev/null || die "The image must not contain build tools: $tool"
+  done
 }
 
 # Everything runs from main(), so a download that is cut off does nothing.
@@ -123,20 +161,43 @@ main() {
   # shellcheck source=/dev/null
   [[ $(. /etc/os-release; echo "$VERSION_CODENAME") == trixie ]] || die "This needs Debian 13 (trixie)."
   export DEBIAN_FRONTEND=noninteractive APT_LISTCHANGES_FRONTEND=none LANG=C.UTF-8
-  work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+  work=$(mktemp -d); trap 'rm -rf "$work"; sync' EXIT
 
+  [[ $(dpkg-query -W -f '${Status}' openmediavault 2>/dev/null) == "install ok installed" ]] || new=yes
   apt-get update || true     # OpenMediaVault's own list has no 32-bit index, which is only a notice
-  apt-get install -y --no-install-recommends "${LIBS[@]}" "${TOOLS[@]}"
-  build_salt
-  build_pam
+  apt-get install -y --no-install-recommends eatmydata
+  if [[ ${1:-} == image ]]; then
+    prepare_image "$(realpath "${2:?Give the folder with the packages}")"
+    return 0
+  fi
+  if [[ -z ${1:-} && $new == yes ]]; then
+    echo "Do not switch the board off until this is finished. After a power cut, write the card again."
+  fi
+  if have openmediavault-salt "$SALT_VERSION" && have php-pam "$PAM_VERSION"; then
+    echo "Salt and the PHP module are up to date, so nothing needs to be built."
+    fast apt-get install -y --no-install-recommends "${BASE[@]}" "${LIBS[@]}"
+  else
+    fast apt-get install -y --no-install-recommends "${BASE[@]}" "${LIBS[@]}" "${TOOLS[@]}"
+    build_salt
+    build_pam
+  fi
+  if [[ ${1:-} == debs ]]; then
+    cp "$work/salt.deb" "$work/pam.deb" "${2:?Give a folder for the packages}/"
+    return 0
+  fi
   [[ ${1:-} != packages ]] || return 0
 
   add_repository
   apt-get update || true
-  apt-get install -y --no-install-recommends \
+  local cache=()
+  [[ ! -d $CACHE ]] || cache=(-o Dir::Cache::archives="$CACHE")
+  fast apt-get install -y --no-install-recommends "${cache[@]}" \
     -o DPkg::Options::=--force-confdef -o DPkg::Options::=--force-confold openmediavault
-  omv-confdbadm populate
-  omv-salt deploy run hosts
+  fast omv-confdbadm populate
+  fast omv-salt deploy run hosts
+  rm -rf "$CACHE"
+  echo "Saving everything to the card ..."
+  sync
   echo
   echo "OpenMediaVault $(dpkg-query -W -f '${Version}' openmediavault) is installed. Reboot, then open http://$(hostname -I | awk '{print $1}')"
   echo "Log in as admin / openmediavault and change the password."

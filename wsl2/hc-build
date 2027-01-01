@@ -2,7 +2,8 @@
 # Build the HC4 or HC2 image and collect the image and all logs in one folder.
 #   hc-build hc4 | hc-build hc2
 # Settings are in /etc/hc-build.conf: REPO, KEY (public key for the board), OUT and,
-# optionally, OUT_IS_MOUNT=yes to stop when OUT is not mounted.
+# optionally, OUT_IS_MOUNT=yes to stop when OUT is not mounted and OMV=yes to prepare
+# OpenMediaVault in the HC2 image.
 set -euo pipefail
 
 case "${1:-}" in
@@ -16,6 +17,7 @@ board=$1
 # shellcheck source=/dev/null
 . "${CONF:-/etc/hc-build.conf}"
 export WORK="${WORK:-/opt/armbian-build}"
+export OMV="${OMV:-no}"
 
 [[ -f "$KEY" ]] || { echo "No public key: $KEY" >&2; exit 1; }
 [[ "${OUT_IS_MOUNT:-no}" != yes ]] || mountpoint -q "$OUT" || { echo "$OUT is not mounted." >&2; exit 1; }
@@ -55,6 +57,7 @@ fi
 {
   echo "Result:     $result (exit code $rc)"
   echo "Board:      $board"
+  [[ $board != hc2 ]] || echo "OMV parts:  $OMV"
   echo "Finished:   $(date '+%F %T'), after $(( (SECONDS - start) / 60 )) minutes"
   echo "Repository: $(git -C "$REPO" log -1 --format='%h %s' 2>/dev/null || echo unknown)"
   echo "Armbian:    $(git -C "$WORK" log -1 --format=%h 2>/dev/null || echo unknown)"
