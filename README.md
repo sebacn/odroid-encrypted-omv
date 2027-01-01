@@ -17,6 +17,12 @@ You need Ubuntu 24.04 on a PC, in a full VM or in WSL2, with 8 GB RAM and about 
 
 The image ends up in `/opt/armbian-build/output/images`. Settings you can change with environment variables: `WORK`, `ARMBIAN_BRANCH` (default `v26.11`) and `PORT` (default `2022`). Put them after `sudo`: `sudo PORT=2222 bash build-hc4-image.sh ...`
 
+**Faster OpenMediaVault install:** add `OMV=yes`. The image then also gets OpenMediaVault's packages and its installer:
+
+    sudo OMV=yes bash build-hc4-image.sh ~/.ssh/id_ed25519.pub 2>&1 | tee build.log
+
+OpenMediaVault itself is still installed on the HC4, because its setup needs the running board and creates a private SSH key, which must not be the same on every board. An image with `OMV=yes` was built and its installer tested on a PC, but it was not started on a real HC4 yet.
+
 This image contains Debian, the encrypted root and SSH unlock. OpenMediaVault, phone approval and the data disks are installed later on the running HC4, so they never need a new image:
 
 | Step | Where | How |
@@ -46,7 +52,11 @@ Check that each step works before the next one.
        reboot
 
 6. If `df -h /` still shows a small root: `btrfs filesystem resize max /`
-7. Install OpenMediaVault, as root. The first command corrects an address in Armbian's installer: the old one now redirects to unencrypted http, which apt refuses (`Redirection from https to 'http://...' is forbidden`):
+7. Install OpenMediaVault, as root.
+
+   If you built the image with `OMV=yes`, run `install-omv8.sh`. **Don't switch the HC4 off before it says that OpenMediaVault is installed.** To be faster, it saves everything to the card only at the end. After a power cut, write the image again.
+
+   With any other image, use Armbian's installer. The first command corrects an address in Armbian's installer: the old one now redirects to unencrypted http, which apt refuses (`Redirection from https to 'http://...' is forbidden`):
 
        sed -i 's|packages.openmediavault.org/public|packages.openmediavault.org|' /usr/lib/armbian-config/config.software.sh
        armbian-config --cmd OMV001

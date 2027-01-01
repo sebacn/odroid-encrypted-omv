@@ -40,7 +40,7 @@ One at a time. Keep the window open and the PC awake:
     wsl -d hc-build --cd / --exec sudo hc-build hc4
     wsl -d hc-build --cd / --exec sudo hc-build hc2
 
-To [prepare OpenMediaVault in the HC2 image](../hc2/README.md#build), add the line `OMV=yes` to `/etc/hc-build.conf` as root.
+To prepare OpenMediaVault in the image ([HC4](../README.md#build), [HC2](../hc2/README.md#build)), add the line `OMV=yes` to `/etc/hc-build.conf` as root.
 
 Each build makes its own folder, for example `E:\hc-images\hc4-20261231-174000`, with the image, its checksum, `build.log`, Armbian's detailed logs and `summary.txt`. A failed build keeps its logs there too.
 
