@@ -2,7 +2,7 @@
 
 Builds a Debian 13 image for the Odroid HC4 with an encrypted Btrfs root (LUKS2) that you unlock over SSH at boot. OpenMediaVault 8 is installed on top. It uses Armbian's official build system.
 
-**Status:** built on WSL2, booted and unlocked over SSH on a real HC4. OpenMediaVault 8.11 installs there. Data disks are not tested yet.
+**Status:** built on WSL2, booted and unlocked over SSH on a real HC4. OpenMediaVault 8.11 installs there, and the board restarts and unlocks afterwards. Data disks are not tested yet.
 
 **Odroid HC2?** It has its own script and guide: [hc2/README.md](hc2/README.md). Everything below is for the HC4.
 
@@ -21,7 +21,7 @@ The image ends up in `/opt/armbian-build/output/images`. Settings you can change
 
     sudo OMV=yes bash build-hc4-image.sh ~/.ssh/id_ed25519.pub 2>&1 | tee build.log
 
-OpenMediaVault itself is still installed on the HC4, because its setup needs the running board and creates a private SSH key, which must not be the same on every board. An image with `OMV=yes` was built and its installer tested on a PC, but it was not started on a real HC4 yet.
+OpenMediaVault itself is still installed on the HC4, because its setup needs the running board and creates a private SSH key, which must not be the same on every board. On a real HC4, the install from such an image took 9 minutes 25 seconds. A slow microSD card can take much longer: [test yours](hc2/README.md#build).
 
 This image contains Debian, the encrypted root and SSH unlock. OpenMediaVault, phone approval and the data disks are installed later on the running HC4, so they never need a new image:
 
@@ -54,7 +54,7 @@ Check that each step works before the next one.
 6. If `df -h /` still shows a small root: `btrfs filesystem resize max /`
 7. Install OpenMediaVault, as root.
 
-   If you built the image with `OMV=yes`, run `install-omv8.sh`. **Don't switch the HC4 off before it says that OpenMediaVault is installed.** To be faster, it saves everything to the card only at the end. After a power cut, write the image again.
+   If you built the image with `OMV=yes`, run `install-omv8.sh`. **Don't switch the HC4 off before it says that OpenMediaVault is installed.** To be faster, it saves everything to the card only at the end. After a power cut, write the image again. Until the next restart, `systemctl --failed` may list `salt-minion`, which OpenMediaVault turns off, and `smartmontools`, if no data disk is connected.
 
    With any other image, use Armbian's installer. The first command corrects an address in Armbian's installer: the old one now redirects to unencrypted http, which apt refuses (`Redirection from https to 'http://...' is forbidden`):
 
