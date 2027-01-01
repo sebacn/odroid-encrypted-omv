@@ -42,6 +42,8 @@ On the same PC or WSL2 system as for the HC4. Both can share `/opt/armbian-build
 7. Reboot, open `http://HC2_IP`, log in as `admin` / `openmediavault` and change the password.
 8. Once it works, delete every copy of the image. It contains the disk's encryption key.
 
+**Doesn't appear on the network?** [Turn on the serial log](../serial-log/README.md). The HC2's serial port uses 1.8 V, so an adapter for the HC4 can damage it.
+
 After each kernel update, check that the startup image is below 32 MB before you reboot:
 
     ls -lhL /boot/uInitrd
