@@ -9,7 +9,7 @@ The same idea as for the HC4: an encrypted Btrfs root that you unlock over SSH a
 ## Differences from the HC4
 
 - One SATA disk, so no RAID. Btrfs finds damaged files, but cannot repair them from a second disk.
-- The processor has no AES instructions, so the root uses the Adiantum cipher.
+- The processor has no AES instructions, so the root uses the faster Adiantum cipher if the build PC's kernel supports it. WSL2's kernel does not. There the root uses AES, like the HC4: just as secure, but slower on this board.
 - No Petitboot, so no button to hold.
 - The startup image (`uInitrd`) must stay below 32 MB. The build checks this.
 
