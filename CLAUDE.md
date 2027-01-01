@@ -23,7 +23,8 @@ Builds an Armbian (Debian 13) image for the Odroid HC4 with a LUKS2-encrypted Bt
 - `ERROR: Failed to update binfmts` for other architectures is harmless if `arch-test arm64` says `ok`.
 - Armbian writes the passphrase to its log, so the script uses a temporary one that is changed on the board.
 - HC4: `armbian-config --cmd OMV001` (26.8.0) fails with "Failed to update repositories after adding OMV", because it uses `packages.openmediavault.org/public`, which redirects to http. README step 7 corrects the address. With that, OpenMediaVault 8.11.0 installed on a real HC4. Remove the workaround once Armbian fixes `module_omv.sh`.
-- HC2: no full image built and nothing started on a real board yet. OpenMediaVault 8 with our two packages ran in an emulated 32-bit machine (QEMU).
+- HC2: the image boots and unlocks on a real board marked `XU4S`, and `hc2/install-omv8.sh` installed OpenMediaVault 8.11.0 there. `uInitrd` was 19 MB afterwards (limit 32 MB).
+- HC2: `/etc/snapper/configs/root` was empty after the first start, probably from a power cut. `armbian-snapshots` 1.0.9 only checks that the file exists. The repair is in `hc2/README.md`.
 
 ## Rules
 
