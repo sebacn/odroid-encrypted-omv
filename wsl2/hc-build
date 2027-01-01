@@ -3,7 +3,7 @@
 #   hc-build hc4 | hc-build hc2
 # Settings are in /etc/hc-build.conf: REPO, KEY (public key for the board), OUT and,
 # optionally, OUT_IS_MOUNT=yes to stop when OUT is not mounted and OMV=yes to prepare
-# OpenMediaVault in the HC2 image.
+# OpenMediaVault in the image.
 set -euo pipefail
 
 case "${1:-}" in
@@ -57,7 +57,7 @@ fi
 {
   echo "Result:     $result (exit code $rc)"
   echo "Board:      $board"
-  [[ $board != hc2 ]] || echo "OMV parts:  $OMV"
+  echo "OMV parts:  $OMV"
   echo "Finished:   $(date '+%F %T'), after $(( (SECONDS - start) / 60 )) minutes"
   echo "Repository: $(git -C "$REPO" log -1 --format='%h %s' 2>/dev/null || echo unknown)"
   echo "Armbian:    $(git -C "$WORK" log -1 --format=%h 2>/dev/null || echo unknown)"
