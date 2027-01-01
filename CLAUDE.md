@@ -4,7 +4,7 @@ Builds an Armbian (Debian 13) image for the Odroid HC4 with a LUKS2-encrypted Bt
 
 ## Files
 
-- `build-hc4-image.sh`: checks the host, then runs Armbian's `compile.sh`. The Armbian checkout is in `/opt/armbian-build`.
+- `build-hc4-image.sh`: checks the host, then runs Armbian's `compile.sh`. The Armbian checkout is in `/opt/armbian-build`. With `OMV=yes` the image also gets OpenMediaVault's packages and `hc4/install-omv8.sh`.
 - `build-hc2-image.sh`, `hc2/`: the 32-bit Odroid HC2, kept separate so that changes there cannot affect the HC4. `hc2/install-omv8.sh` builds the two packages OpenMediaVault 8 lacks for 32-bit. When OpenMediaVault raises its Salt version, update the versions at the top of that script. With `OMV=yes` the PC builds them in a temporary armhf Debian (kept in `userpatches/hc2-omv`), and the image must stay free of compilers.
 - `serial-log/`: guide to turn the serial boot log on and off on all boards, through `/boot/armbianEnv.txt`.
 - `wsl2/`: a WSL2 system that sees one Windows folder. `setup.sh` applies the limits and adds the user `builder`, who may only run `sudo hc-build hc4|hc2`. Never connect to WSL2's internal Hyper-V sockets to test it: that stopped all WSL2 systems until `wsl --shutdown`.
@@ -30,6 +30,6 @@ Builds an Armbian (Debian 13) image for the Odroid HC4 with a LUKS2-encrypted Bt
 
 - Never commit or print images, private keys or real passphrases.
 - Never run `dd`, `mkfs`, `wipefs`, `cryptsetup` or partitioning tools on a real disk. Give the user the command and say what it erases.
-- Run `shellcheck *.sh` after every script change.
+- Run `shellcheck *.sh hc2/*.sh hc4/*.sh` after every script change.
 - Fix problems in this repo, not by editing `/opt/armbian-build`. Use `userpatches/` or build options.
 - Work on a branch and open a pull request.

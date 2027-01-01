@@ -2,7 +2,7 @@
 
 Builds a Debian 13 image for the Odroid HC4 with an encrypted Btrfs root (LUKS2) that you unlock over SSH at boot. OpenMediaVault 8 is installed on top. It uses Armbian's official build system.
 
-**Status:** built on WSL2, booted and unlocked over SSH on a real HC4. OpenMediaVault 8.11 installs there. Data disks are not tested yet.
+**Status:** built on WSL2, booted and unlocked over SSH on a real HC4. OpenMediaVault 8.11 installs there, and the board restarts and unlocks afterwards, also after a kernel update (6.18.64 to 7.3.11). Data disks are not tested yet.
 
 **Odroid HC2?** It has its own script and guide: [hc2/README.md](hc2/README.md). Everything below is for the HC4.
 
@@ -16,6 +16,12 @@ You need Ubuntu 24.04 on a PC, in a full VM or in WSL2, with 8 GB RAM and about 
     sudo bash build-hc4-image.sh ~/.ssh/id_ed25519.pub 2>&1 | tee build.log
 
 The image ends up in `/opt/armbian-build/output/images`. Settings you can change with environment variables: `WORK`, `ARMBIAN_BRANCH` (default `v26.11`) and `PORT` (default `2022`). Put them after `sudo`: `sudo PORT=2222 bash build-hc4-image.sh ...`
+
+**Faster OpenMediaVault install:** add `OMV=yes`. The image then also gets OpenMediaVault's packages and its installer:
+
+    sudo OMV=yes bash build-hc4-image.sh ~/.ssh/id_ed25519.pub 2>&1 | tee build.log
+
+OpenMediaVault itself is still installed on the HC4, because its setup needs the running board and creates a private SSH key, which must not be the same on every board. On a real HC4, the install from such an image took 9 minutes 25 seconds. A slow microSD card can take much longer: [test yours](hc2/README.md#build).
 
 This image contains Debian, the encrypted root and SSH unlock. OpenMediaVault, phone approval and the data disks are installed later on the running HC4, so they never need a new image:
 
@@ -46,13 +52,19 @@ Check that each step works before the next one.
        reboot
 
 6. If `df -h /` still shows a small root: `btrfs filesystem resize max /`
-7. Install OpenMediaVault, as root. The first command corrects an address in Armbian's installer: the old one now redirects to unencrypted http, which apt refuses (`Redirection from https to 'http://...' is forbidden`):
+7. Install OpenMediaVault, as root.
+
+   If you built the image with `OMV=yes`, run `install-omv8.sh`. **Don't switch the HC4 off before it says that OpenMediaVault is installed.** To be faster, it saves everything to the card only at the end. After a power cut, write the image again. Until the next restart, `systemctl --failed` may list `salt-minion`, which OpenMediaVault turns off, and `smartmontools`, if no data disk is connected.
+
+   With any other image, use Armbian's installer. The first command corrects an address in Armbian's installer: the old one now redirects to unencrypted http, which apt refuses (`Redirection from https to 'http://...' is forbidden`):
 
        sed -i 's|packages.openmediavault.org/public|packages.openmediavault.org|' /usr/lib/armbian-config/config.software.sh
        armbian-config --cmd OMV001
 
    Reboot, open `http://HC4_IP`, log in as `admin` / `openmediavault` and change the password.
 8. Once it works, delete every copy of the image.
+
+**An update fails with `404 Not Found` for an Armbian package?** See the [fix in the HC2 guide](hc2/README.md#first-boot), which is the same for the HC4.
 
 **Nothing on the serial console after `Starting kernel ...`?** That is normal: kernel messages are off and the passphrase prompt goes to HDMI. Try SSH first. To see everything on serial, [turn on the serial log](serial-log/README.md).
 
