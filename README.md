@@ -2,7 +2,7 @@
 
 Builds a Debian 13 image for the Odroid HC4 with an encrypted Btrfs root (LUKS2) that you unlock over SSH at boot. OpenMediaVault 8 is installed on top. It uses Armbian's official build system.
 
-**Status:** built on WSL2, booted and unlocked over SSH on a real HC4. OpenMediaVault 8.11 installs there, and the board restarts and unlocks afterwards. Data disks are not tested yet.
+**Status:** built on WSL2, booted and unlocked over SSH on a real HC4. OpenMediaVault 8.11 installs there, and the board restarts and unlocks afterwards, also after a kernel update (6.18.64 to 7.3.11). Data disks are not tested yet.
 
 **Odroid HC2?** It has its own script and guide: [hc2/README.md](hc2/README.md). Everything below is for the HC4.
 
@@ -63,6 +63,8 @@ Check that each step works before the next one.
 
    Reboot, open `http://HC4_IP`, log in as `admin` / `openmediavault` and change the password.
 8. Once it works, delete every copy of the image.
+
+**An update fails with `404 Not Found` for an Armbian package?** See the [fix in the HC2 guide](hc2/README.md#first-boot), which is the same for the HC4.
 
 **Nothing on the serial console after `Starting kernel ...`?** That is normal: kernel messages are off and the passphrase prompt goes to HDMI. Try SSH first. To see everything on serial, [turn on the serial log](serial-log/README.md).
 
