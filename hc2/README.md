@@ -2,7 +2,7 @@
 
 The same idea as for the HC4: an encrypted Btrfs root that you unlock over SSH at boot. It should also fit the HC1 and XU4, which use the same Armbian image.
 
-**Status:** built on WSL2, booted and unlocked over SSH on a real board of this family (marked `XU4S`). OpenMediaVault 8.11 installs there, its login page opens, and the board restarts and unlocks afterwards. Data disks and phone approval are not tested yet.
+**Status:** built on WSL2, booted and unlocked over SSH on a real board of this family (marked `XU4S`). OpenMediaVault 8.11 installs there, its login page opens, and the board restarts and unlocks afterwards, also after a kernel update (6.6.162 to 6.6.166). Data disks and phone approval are not tested yet.
 
 **OpenMediaVault 8 does not officially support this board.** The HC2 is 32-bit, and OpenMediaVault 8 is made for 64-bit only. `install-omv8.sh` builds the two missing packages (Salt and a PHP module) on the board and takes everything else from OpenMediaVault's own repository. An OpenMediaVault update can need a newer version of these two. Then apt keeps the old OpenMediaVault until this script is updated too. Don't ask OpenMediaVault's developers for help with it, and keep a backup of your data.
 
@@ -19,6 +19,14 @@ On the same PC or WSL2 system as for the HC4. Both can share `/opt/armbian-build
 
     curl -fsSLO https://raw.githubusercontent.com/sebacn/odroid-hc-encrypted-omv/main/build-hc2-image.sh
     sudo bash build-hc2-image.sh ~/.ssh/id_ed25519.pub 2>&1 | tee build-hc2.log
+
+**Faster OpenMediaVault install:** add `OMV=yes`. On the HC2 alone, the install took almost two hours, because the board compiles two packages itself.
+
+    sudo OMV=yes bash build-hc2-image.sh ~/.ssh/id_ed25519.pub 2>&1 | tee build-hc2.log
+
+The PC then builds the two packages in a temporary Debian system. The image gets the finished packages and OpenMediaVault's downloads, but no compilers. OpenMediaVault itself is still installed on the HC2, because its setup needs the running board and creates a private SSH key, which must not be the same on every board.
+
+An image with `OMV=yes` was built and checked, but not started on a real board yet.
 
 ## First boot
 
@@ -38,6 +46,8 @@ On the same PC or WSL2 system as for the HC4. Both can share `/opt/armbian-build
 6. Install OpenMediaVault 8, as root. Not with `armbian-config`, which cannot do this on 32-bit:
 
        curl -fsSL https://raw.githubusercontent.com/sebacn/odroid-hc-encrypted-omv/main/hc2/install-omv8.sh | bash
+
+   If you built the image with `OMV=yes`, run this instead: `install-omv8.sh`
 
 7. Reboot, open `http://HC2_IP`, log in as `admin` / `openmediavault` and change the password.
 8. Once it works, delete every copy of the image. It contains the disk's encryption key.
