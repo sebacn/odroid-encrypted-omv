@@ -54,7 +54,7 @@ Check that each step works before the next one.
    Reboot, open `http://HC4_IP`, log in as `admin` / `openmediavault` and change the password.
 8. Once it works, delete every copy of the image.
 
-**Nothing on the serial console after `Starting kernel ...`?** That is normal: kernel messages are off and the passphrase prompt goes to HDMI. Try SSH first. To see everything on serial, set `verbosity=7` in `/boot/armbianEnv.txt` and add `extraargs=ignore_loglevel earlycon console=ttyAML0,115200`.
+**Nothing on the serial console after `Starting kernel ...`?** That is normal: kernel messages are off and the passphrase prompt goes to HDMI. Try SSH first. To see everything on serial, [turn on the serial log](serial-log/README.md).
 
 `/boot` is not encrypted, because the board has to start from it.
 
