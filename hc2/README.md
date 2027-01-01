@@ -26,11 +26,11 @@ On the same PC or WSL2 system as for the HC4. Both can share `/opt/armbian-build
 
 The PC then builds the two packages in a temporary Debian system. The image gets the finished packages and OpenMediaVault's downloads, but no compilers. OpenMediaVault itself is still installed on the HC2, because its setup needs the running board and creates a private SSH key, which must not be the same on every board.
 
-An image with `OMV=yes` was built and checked, but not started on a real board yet.
+On a real board, OpenMediaVault 8.11 installed from such an image without compiling anything. It took 2 hours 20 minutes, almost all of it waiting for a microSD card from 2010 that needed about a second for each small write. The board then restarted, unlocked and opened OpenMediaVault normally. Since then the installer skips most of that waiting. This is not timed on a board yet.
 
 ## First boot
 
-1. Disconnect the data disk. Write the image to a microSD card and start the HC2 with it.
+1. Disconnect the data disk. Write the image to a microSD card, best one marked A1 or A2 (made for many small writes), and start the HC2 with it.
 2. Unlock with the temporary passphrase `change-me-now`:
 
        ssh -p 2022 root@HC2_IP
@@ -48,6 +48,10 @@ An image with `OMV=yes` was built and checked, but not started on a real board y
        curl -fsSL https://raw.githubusercontent.com/sebacn/odroid-hc-encrypted-omv/main/hc2/install-omv8.sh | bash
 
    If you built the image with `OMV=yes`, run this instead: `install-omv8.sh`
+
+   **Don't switch the HC2 off before it says that OpenMediaVault is installed.** To be faster, it saves everything to the card only at the end. After a power cut, write the image again.
+
+   Without a data disk, `systemctl --failed` lists `smartmontools`, because it finds no disk to check.
 
 7. Reboot, open `http://HC2_IP`, log in as `admin` / `openmediavault` and change the password.
 8. Once it works, delete every copy of the image. It contains the disk's encryption key.

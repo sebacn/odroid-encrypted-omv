@@ -29,8 +29,15 @@ CACHE=/var/cache/omv8         # OpenMediaVault's packages, if the image has them
 SALT_VERSION="$OMV_SALT+armhf$REV"
 PAM_VERSION="$PAM-1+armhf$REV"
 work=
+new=                         # yes: OpenMediaVault was not installed at the start
 
 die() { echo "$*" >&2; exit 1; }
+# Packages are written to the card in many small, safe steps, and a slow card needs up to a
+# second for each. On a new system eatmydata skips the waiting, and main() saves everything at
+# the end. Not once OpenMediaVault is installed: a power cut must not damage a system in use.
+fast() {
+  if [[ $new == yes ]]; then eatmydata "$@"; else "$@"; fi
+}
 have() { [[ $(dpkg-query -W -f '${Status} ${Version}' "$1" 2>/dev/null) == "install ok installed $2" ]]; }
 
 # Python libraries that Salt and OpenMediaVault's Salt modules use, from Debian
@@ -40,7 +47,7 @@ LIBS=(python3 python3-cached-property python3-certifi python3-click python3-cron
   python3-msgpack python3-natsort python3-netaddr python3-openssl python3-packaging python3-psutil
   python3-pycryptodome python3-pyudev python3-requests python3-setproctitle python3-tornado
   python3-truststore python3-urllib3 python3-xxhash python3-yaml python3-zmq)
-BASE=(ca-certificates curl gnupg)
+BASE=(ca-certificates curl gnupg eatmydata)
 TOOLS=(python3-venv python3-pip python3-setuptools python3-wheel build-essential php8.4-dev
   libpam0g-dev git)           # only to build the two packages
 
@@ -154,18 +161,23 @@ main() {
   # shellcheck source=/dev/null
   [[ $(. /etc/os-release; echo "$VERSION_CODENAME") == trixie ]] || die "This needs Debian 13 (trixie)."
   export DEBIAN_FRONTEND=noninteractive APT_LISTCHANGES_FRONTEND=none LANG=C.UTF-8
-  work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+  work=$(mktemp -d); trap 'rm -rf "$work"; sync' EXIT
 
+  [[ $(dpkg-query -W -f '${Status}' openmediavault 2>/dev/null) == "install ok installed" ]] || new=yes
   apt-get update || true     # OpenMediaVault's own list has no 32-bit index, which is only a notice
+  apt-get install -y --no-install-recommends eatmydata
   if [[ ${1:-} == image ]]; then
     prepare_image "$(realpath "${2:?Give the folder with the packages}")"
     return 0
   fi
+  if [[ -z ${1:-} && $new == yes ]]; then
+    echo "Do not switch the board off until this is finished. After a power cut, write the card again."
+  fi
   if have openmediavault-salt "$SALT_VERSION" && have php-pam "$PAM_VERSION"; then
     echo "Salt and the PHP module are up to date, so nothing needs to be built."
-    apt-get install -y --no-install-recommends "${BASE[@]}" "${LIBS[@]}"
+    fast apt-get install -y --no-install-recommends "${BASE[@]}" "${LIBS[@]}"
   else
-    apt-get install -y --no-install-recommends "${BASE[@]}" "${LIBS[@]}" "${TOOLS[@]}"
+    fast apt-get install -y --no-install-recommends "${BASE[@]}" "${LIBS[@]}" "${TOOLS[@]}"
     build_salt
     build_pam
   fi
@@ -179,11 +191,13 @@ main() {
   apt-get update || true
   local cache=()
   [[ ! -d $CACHE ]] || cache=(-o Dir::Cache::archives="$CACHE")
-  apt-get install -y --no-install-recommends "${cache[@]}" \
+  fast apt-get install -y --no-install-recommends "${cache[@]}" \
     -o DPkg::Options::=--force-confdef -o DPkg::Options::=--force-confold openmediavault
-  omv-confdbadm populate
-  omv-salt deploy run hosts
+  fast omv-confdbadm populate
+  fast omv-salt deploy run hosts
   rm -rf "$CACHE"
+  echo "Saving everything to the card ..."
+  sync
   echo
   echo "OpenMediaVault $(dpkg-query -W -f '${Version}' openmediavault) is installed. Reboot, then open http://$(hostname -I | awk '{print $1}')"
   echo "Log in as admin / openmediavault and change the password."
