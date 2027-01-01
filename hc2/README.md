@@ -26,7 +26,12 @@ On the same PC or WSL2 system as for the HC4. Both can share `/opt/armbian-build
 
 The PC then builds the two packages in a temporary Debian system. The image gets the finished packages and OpenMediaVault's downloads, but no compilers. OpenMediaVault itself is still installed on the HC2, because its setup needs the running board and creates a private SSH key, which must not be the same on every board.
 
-On a real board, OpenMediaVault 8.11 installed from such an image without compiling anything. It took 2 hours 20 minutes, almost all of it waiting for a microSD card from 2010 that needed about a second for each small write. The board then restarted, unlocked and opened OpenMediaVault normally. Since then the installer skips most of that waiting. This is not timed on a board yet.
+On a real board, OpenMediaVault 8.11 then installed in **7 minutes 45 seconds**, without compiling anything. The card matters a lot. An earlier version of the installer, which waited for every write, took 2 hours 20 minutes on a slow card from 2010. To test a card, run this on the HC2. The fast card needed 0.4 seconds, the slow one 46:
+
+    python3 -c 'import os,time
+    f=os.open("/root/.wtest",os.O_CREAT|os.O_WRONLY); a=time.time()
+    for i in range(50): os.write(f,b"x"*4096); os.fsync(f)
+    print(round(time.time()-a,2),"s"); os.close(f); os.remove("/root/.wtest")'
 
 ## First boot
 
@@ -51,7 +56,7 @@ On a real board, OpenMediaVault 8.11 installed from such an image without compil
 
    **Don't switch the HC2 off before it says that OpenMediaVault is installed.** To be faster, it saves everything to the card only at the end. After a power cut, write the image again.
 
-   Without a data disk, `systemctl --failed` lists `smartmontools`, because it finds no disk to check.
+   Without a data disk, `systemctl --failed` lists `smartmontools` until the next restart, because it finds no disk to check.
 
 7. Reboot, open `http://HC2_IP`, log in as `admin` / `openmediavault` and change the password.
 8. Once it works, delete every copy of the image. It contains the disk's encryption key.
@@ -63,6 +68,12 @@ After each kernel update, check that the startup image is below 32 MB before you
     ls -lhL /boot/uInitrd
 
 A `configured multiple times` warning from apt is harmless.
+
+**An update fails with `404 Not Found` for an Armbian package?** The HC2 may still use an old package list. Delete only Armbian's saved lists, download them again and repeat the update. Continue if it has nothing to remove:
+
+    rm -f /var/lib/apt/lists/*armbian*
+    apt-get update
+    apt-get -V dist-upgrade
 
 ## Snapshots don't work
 
