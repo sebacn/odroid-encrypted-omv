@@ -4,7 +4,7 @@ By default the serial console goes quiet after `Starting kernel ...`. That is no
 
 **Try without serial first.** If the board starts, its log is already there over SSH: `journalctl -b`. Serial is for a board that doesn't get that far.
 
-**Status:** an HC2 image with these settings showed the kernel messages and the passphrase prompt on a real board. On the HC4, only the change to the file was tested, on a copy of the image.
+**Status:** an HC2 image with these settings showed the kernel messages and the passphrase prompt on a real board, and started normally after they were removed. On the HC4, only the change to the file was tested, on a copy of the image.
 
 ## Connect the adapter
 
@@ -38,7 +38,7 @@ On the running board, as root:
     cat "$F"
     reboot
 
-Keep all other lines. On the HC4, the line with `cryptdevice=` is needed to find the encrypted disk. On the HC1 and HC2 the file is new, so it has only these two lines.
+Keep all other lines. On the HC4, the line with `cryptdevice=` is needed to find the encrypted disk. On the HC1 and HC2 the file is missing in a new image. After the first start it can have a `usbstoragequirks=` line.
 
 The passphrase prompt is now on serial too. SSH unlock on port 2022 works as before. On the HC4, HDMI stays without messages.
 

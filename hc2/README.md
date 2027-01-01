@@ -2,7 +2,7 @@
 
 The same idea as for the HC4: an encrypted Btrfs root that you unlock over SSH at boot. It should also fit the HC1 and XU4, which use the same Armbian image.
 
-**Status:** not yet built as a complete image or started on a real HC2. OpenMediaVault 8 was installed and started in an emulated 32-bit Debian 13 machine: services, web login and applying settings worked.
+**Status:** built on WSL2, booted and unlocked over SSH on a real board of this family (marked `XU4S`). OpenMediaVault 8.11 installs there, its login page opens, and the board restarts and unlocks afterwards. Data disks and phone approval are not tested yet.
 
 **OpenMediaVault 8 does not officially support this board.** The HC2 is 32-bit, and OpenMediaVault 8 is made for 64-bit only. `install-omv8.sh` builds the two missing packages (Salt and a PHP module) on the board and takes everything else from OpenMediaVault's own repository. An OpenMediaVault update can need a newer version of these two. Then apt keeps the old OpenMediaVault until this script is updated too. Don't ask OpenMediaVault's developers for help with it, and keep a backup of your data.
 
@@ -49,6 +49,24 @@ After each kernel update, check that the startup image is below 32 MB before you
     ls -lhL /boot/uInitrd
 
 A `configured multiple times` warning from apt is harmless.
+
+## Snapshots don't work
+
+Armbian takes a snapshot of the root at each start and before and after package changes. If `systemctl --failed` shows `snapper-boot.service`, look at its configuration:
+
+    ls -l /etc/snapper/configs/root
+
+If it has 0 bytes, it was not saved completely, for example because the power was cut during the first start. Armbian does not repair it. As root:
+
+    [ -s /etc/snapper/configs/root ] || cp /usr/share/snapper/config-templates/default /etc/snapper/configs/root
+    chmod 640 /etc/snapper/configs/root
+    /usr/lib/armbian-snapshots/setup
+    snapper --no-dbus -c root set-config TIMELINE_CREATE=no NUMBER_MIN_AGE=0 NUMBER_LIMIT=2-10 NUMBER_LIMIT_IMPORTANT=2-5 FREE_LIMIT=0.2
+    systemctl restart snapperd
+    systemctl start snapper-boot
+    snapper list
+
+The list should show a snapshot named `boot`. Always use `reboot` or `poweroff` instead of pulling the plug.
 
 ## Phone approval and data disk
 
